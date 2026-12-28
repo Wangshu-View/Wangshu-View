@@ -1,0 +1,19 @@
+{
+  "build": "0.1.6-school-20261227",
+  "created": "2026-12-27T11:17:04.2785038+08:00",
+  "selfContained": true,
+  "entry": "Exhibit.exe",
+  "sourceManifestSHA256": "77E9BEBCAC8BDC5D91AF5D62AE593F1149A80D82FA86B3D56F499583F1124093",
+  "models": {
+    "lcnet100_h_e_bifpn_256_fp32.onnx": "F4117B786E3A18470F3865C93F3C2BD69D9B998EDD60F385574A5C665E79594E",
+    "docres-128-fp32.onnx": "3550A6CB9AB5ABF1C96A41C245A7D5C64EF3D683934C289EAF054B8114CD1861"
+  },
+  "vcRuntimeDlls": 9,
+  "features": [
+    "扫描双预设及独立记忆",
+    "触控与批注",
+    "纸片工具栏与启动界面",
+    "硬件监听与预读",
+    "相机权限诊断与前台连接"
+  ]
+}

@@ -1,0 +1,390 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window x:Class="Exhibit.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sys="clr-namespace:System;assembly=System.Runtime" xmlns:capture="clr-namespace:Exhibit.App.Capture" xmlns:album="clr-namespace:Exhibit.App.Album" xmlns:canvas="clr-namespace:Exhibit.App.Canvas" xmlns:c="clr-namespace:Exhibit.App.Controls" x:Name="HostWindow" Title="望舒展台" Icon="Assets/Wangshu.ico" Width="1280" Height="800" MinWidth="1040" MinHeight="620" Background="{DynamicResource CanvasBackground}" Foreground="{DynamicResource TextPrimary}" FontFamily="Microsoft YaHei UI" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" xmlns:app="clr-namespace:Exhibit.App" PreviewKeyDown="OnKeyDown">
+  <FrameworkElement.Resources>
+    <ResourceDictionary>
+      <c:PopupHeightConverter x:Key="PopupHeight" />
+      <system:Double x:Key="DockWidth" xmlns:system="clr-namespace:System;assembly=mscorlib">206</system:Double>
+      <Style x:Key="InkColorChoice" TargetType="{x:Type c:ToolButton}" BasedOn="{StaticResource DelayOption}">
+        <Setter Property="Height" Value="38" />
+        <Setter Property="FrameworkElement.ToolTip" Value="{Binding Content, RelativeSource={RelativeSource Self}}" />
+        <Setter Property="AutomationProperties.Name" Value="{Binding Content, RelativeSource={RelativeSource Self}}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type c:ToolButton}">
+              <Grid Background="#00FFFFFF" Margin="1">
+                <Border Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="{DynamicResource DockActionBorder}" BorderThickness="1" CornerRadius="3" Background="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                <Border Name="Ring" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" BorderBrush="{DynamicResource AccentVioletText}" BorderThickness="2" CornerRadius="4" Visibility="Collapsed" />
+                <c:LineIcon x:Name="Mark" Kind="Check" Width="14" Height="14" Foreground="#FFFFFFFF" Visibility="Collapsed" />
+              </Grid>
+              <ControlTemplate.Triggers>
+                <Trigger Property="c:ToolButton.IsActive" Value="True">
+                  <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                  <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#FFFFFF">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#FFCF00">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#FF8500">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#00C853">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#00BCD4">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#FF43A6">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="FrameworkElement.Tag" Value="#9CA3AF">
+                  <Setter TargetName="Mark" Property="c:LineIcon.Foreground" Value="#293348" />
+                </Trigger>
+                <Trigger Property="UIElement.IsMouseOver" Value="True">
+                  <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                </Trigger>
+                <Trigger Property="UIElement.IsKeyboardFocused" Value="True">
+                  <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="InkWidthChoice" TargetType="{x:Type c:ToolButton}" BasedOn="{StaticResource DelayOption}">
+        <Setter Property="Height" Value="38" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type c:ToolButton}">
+              <Border Name="Frame" CornerRadius="5" Background="{TemplateBinding Control.Background}" Margin="2">
+                <StackPanel VerticalAlignment="Center">
+                  <Grid Height="18">
+                    <Line X1="16" X2="36" Y1="9" Y2="9" Stroke="{DynamicResource TextPrimary}" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Center" Width="52" StrokeThickness="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                  </Grid>
+                  <ContentPresenter HorizontalAlignment="Center" TextElement.FontSize="10" TextElement.Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" />
+                </StackPanel>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="UIElement.IsMouseOver" Value="True">
+                  <Setter TargetName="Frame" Value="{DynamicResource DockActionBackground}" Property="Border.Background" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
+  </FrameworkElement.Resources>
+  <Grid Name="HostLayout" Background="{DynamicResource CanvasBackground}">
+    <canvas:ZoomCanvas x:Name="Surface" />
+    <capture:WaitingCameraView>
+      <FrameworkElement.Style>
+        <Style TargetType="{x:Type capture:WaitingCameraView}">
+          <Setter Property="Visibility" Value="Collapsed" />
+          <Style.Triggers>
+            <DataTrigger Value="True" Binding="{Binding IsWaitingForCamera, ElementName=Surface}">
+              <Setter Property="Visibility" Value="Visible" />
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </FrameworkElement.Style>
+    </capture:WaitingCameraView>
+    <Grid Name="InterfaceLayer">
+      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8" Background="{DynamicResource StatusBackground}" CornerRadius="4" Padding="8,5" IsHitTestVisible="False">
+        <FrameworkElement.Style>
+          <Style TargetType="{x:Type Border}">
+            <Style.Triggers>
+              <DataTrigger Value="" Binding="{Binding Text, ElementName=Status}">
+                <Setter Property="Visibility" Value="Collapsed" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </FrameworkElement.Style>
+        <TextBlock Name="Status" Foreground="{DynamicResource OnCanvasText}" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="550" />
+      </Border>
+      <Canvas Name="OverlayLayer">
+        <c:DockFlyout x:Name="LivePanel" Width="{StaticResource DockWidth}" CenterVertically="True" PlacementTarget="{Binding ElementName=LeftToolbar}">
+          <Border Name="CaptureCard" Background="{DynamicResource CapturePanelBackground}" BorderBrush="{DynamicResource PaperEdge}" BorderThickness="1" CornerRadius="8" Padding="10" c:PanelMotion.Enabled="True">
+            <StackPanel>
+              <c:ToolButton x:Name="PresetButton" Click="ShowPresets" Content="自然作业" Icon="Palette" Style="{StaticResource MenuAction}" ToolTip="选择处理预设" />
+              <c:CaptureModeSelector x:Name="CaptureModeSlider" ValueChanged="ModeChanged" Height="52" Margin="0,8,0,0" ToolTip="拖动或轻触切换拍摄方式" AutomationProperties.Name="拍摄方式：普通、延时、自动" />
+              <c:CaptureButton x:Name="ShutterButton" Click="TakePhoto" Stylus.IsPressAndHoldEnabled="False" Stylus.IsFlicksEnabled="False" Width="78" Height="78" Margin="0,10,0,0" HorizontalAlignment="Center" IsEnabled="False" Cursor="Hand" c:ButtonMotion.Enabled="True" ToolTip="拍照 · 空格" AutomationProperties.Name="拍照">
+                <Control.Template>
+                  <ControlTemplate TargetType="{x:Type c:CaptureButton}">
+                    <Grid Margin="2">
+                      <c:GradientRing x:Name="Ring" First="{DynamicResource ShutterRingFirst}" Second="{DynamicResource ShutterRingSecond}" Third="{DynamicResource ShutterRingThird}" StrokeThickness="2.5" RenderTransformOrigin=".5,.5">
+                        <UIElement.RenderTransform>
+                          <RotateTransform />
+                        </UIElement.RenderTransform>
+                      </c:GradientRing>
+                      <Ellipse Name="Inner" Fill="{DynamicResource ShutterBackground}" Stroke="{DynamicResource SurfaceBorder}" StrokeThickness="1" Margin="8">
+                        <UIElement.Effect>
+                          <DropShadowEffect BlurRadius="4" ShadowDepth="1.5" Direction="270" Opacity=".16" Color="#243851" />
+                        </UIElement.Effect>
+                      </Ellipse>
+                      <Ellipse Name="Glow" Margin="11" Opacity="0" IsHitTestVisible="False">
+                        <Shape.Fill>
+                          <RadialGradientBrush GradientOrigin=".3,.2" Center=".35,.25" RadiusX=".8" RadiusY=".8">
+                            <GradientStop Color="#E8FFFFFF" Offset="0" />
+                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                          </RadialGradientBrush>
+                        </Shape.Fill>
+                      </Ellipse>
+                      <Ellipse Name="InnerFlow" Margin="11" Opacity="0" IsHitTestVisible="False" RenderTransformOrigin=".5,.5">
+                        <UIElement.RenderTransform>
+                          <RotateTransform />
+                        </UIElement.RenderTransform>
+                        <Shape.Fill>
+                          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#00FFFFFF" Offset="0" />
+                            <GradientStop Color="#10FFFFFF" Offset=".23" />
+                            <GradientStop Color="#F0FFFFFF" Offset=".43" />
+                            <GradientStop Color="#00FFFFFF" Offset=".62" />
+                            <GradientStop Color="#58FFFFFF" Offset=".83" />
+                            <GradientStop Color="#00FFFFFF" Offset="1" />
+                          </LinearGradientBrush>
+                        </Shape.Fill>
+                      </Ellipse>
+                      <Rectangle Name="StopMark" Width="7" Height="7" RadiusX="1" RadiusY="1" Fill="{DynamicResource ActiveForeground}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14" Visibility="Collapsed" IsHitTestVisible="False" />
+                      <ContentPresenter Name="Counter" HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontSize="27" TextElement.FontWeight="SemiBold" TextElement.Foreground="{DynamicResource ActiveForeground}" RenderTransformOrigin=".5,.5">
+                        <UIElement.RenderTransform>
+                          <ScaleTransform />
+                        </UIElement.RenderTransform>
+                      </ContentPresenter>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="FrameworkElement.Tag" Value="Timed">
+                        <TriggerBase.EnterActions>
+                          <BeginStoryboard Name="TimerLight">
+                            <Storyboard DesiredFrameRate="60">
+                              <DoubleAnimation Storyboard.TargetName="Ring" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="0" To="360" Duration="0:0:7" RepeatBehavior="Forever" />
+                              <DoubleAnimation Storyboard.TargetName="Glow" Storyboard.TargetProperty="Opacity" From=".12" To=".8" Duration="0:0:1.4" AutoReverse="True" RepeatBehavior="Forever" />
+                              <DoubleAnimation Storyboard.TargetName="InnerFlow" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" From="360" To="0" Duration="0:0:4.6" RepeatBehavior="Forever" />
+                              <DoubleAnimation Storyboard.TargetName="InnerFlow" Storyboard.TargetProperty="Opacity" From=".28" To=".72" Duration="0:0:2.1" AutoReverse="True" RepeatBehavior="Forever" />
+                            </Storyboard>
+                          </BeginStoryboard>
+                        </TriggerBase.EnterActions>
+                        <TriggerBase.ExitActions>
+                          <RemoveStoryboard BeginStoryboardName="TimerLight" />
+                        </TriggerBase.ExitActions>
+                      </Trigger>
+                      <Trigger Property="c:CaptureButton.IsRunning" Value="True">
+                        <Setter TargetName="StopMark" Property="UIElement.Visibility" Value="Visible" />
+                        <Setter TargetName="Counter" Property="FrameworkElement.Margin" Value="0,-7,0,0" />
+                      </Trigger>
+                      <Trigger Property="ButtonBase.IsPressed" Value="True">
+                        <Setter TargetName="Inner" Value="{DynamicResource SelectionBackground}" Property="Shape.Fill" />
+                        <Setter TargetName="Inner" Property="UIElement.Effect" Value="{x:Null}" />
+                      </Trigger>
+                      <Trigger Property="UIElement.IsEnabled" Value="False">
+                        <Setter Property="UIElement.Opacity" Value=".4" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Control.Template>
+              </c:CaptureButton>
+              <Grid Height="32" Margin="0,5,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="32" />
+                  <ColumnDefinition />
+                  <ColumnDefinition Width="32" />
+                </Grid.ColumnDefinitions>
+                <Button Name="CameraSettingsButton" Width="32" Height="32" Padding="4" Style="{StaticResource SmallButton}" ToolTip="设备设置" AutomationProperties.Name="设备设置" Click="ShowCameraSettings">
+                  <c:LineIcon Kind="Camera" Width="18" Height="18" Foreground="{DynamicResource AccentVioletText}" />
+                </Button>
+                <TextBlock Name="ModeText" Grid.Column="1" Text="轻触拍照" Foreground="{DynamicResource TextSecondary}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                <Button Name="TimerButton" Grid.Column="2" Width="32" Height="32" Padding="4" Style="{StaticResource SmallButton}" Visibility="Collapsed" AutomationProperties.Name="拍摄间隔" Click="ShowDelayChoices">
+                  <c:LineIcon Kind="Timer" Width="18" Height="18" Foreground="{DynamicResource AccentVioletText}" />
+                </Button>
+              </Grid>
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="LeftAlbumPanel" Width="{StaticResource DockWidth}" PlacementTarget="{Binding ElementName=LeftToolbar}">
+          <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PaperEdge}" BorderThickness="1" CornerRadius="8" c:PanelMotion.Enabled="True">
+            <FrameworkElement.Height>
+              <MultiBinding Converter="{StaticResource PopupHeight}" ConverterParameter="album">
+                <Binding Path="ActualHeight" ElementName="InterfaceLayer" />
+                <Binding Path="ActualHeight" ElementName="LeftToolbar" />
+              </MultiBinding>
+            </FrameworkElement.Height>
+            <album:AlbumView x:Name="LeftAlbumView" />
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="AlbumPanel" IsOpen="True" Width="{StaticResource DockWidth}" PlacementTarget="{Binding ElementName=RightToolbar}">
+          <Border Background="{DynamicResource PanelBackground}" BorderBrush="{DynamicResource PaperEdge}" BorderThickness="1" CornerRadius="8" c:PanelMotion.Enabled="True">
+            <FrameworkElement.Height>
+              <MultiBinding Converter="{StaticResource PopupHeight}" ConverterParameter="album">
+                <Binding Path="ActualHeight" ElementName="InterfaceLayer" />
+                <Binding Path="ActualHeight" ElementName="RightToolbar" />
+              </MultiBinding>
+            </FrameworkElement.Height>
+            <album:AlbumView x:Name="RightAlbumView" IsRightSide="True" />
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="AppMenu" Width="{StaticResource DockWidth}" PlacementTarget="{Binding ElementName=LeftToolbar}">
+          <Border Style="{StaticResource FloatingPanel}" Padding="6">
+            <StackPanel>
+              <c:ToolButton x:Name="MenuImportButton" Click="OpenImage" Content="导入" Icon="Import" Style="{StaticResource MenuAction}" />
+              <c:ToolButton Click="OpenPreferences" Content="设置" Icon="Settings" Style="{StaticResource MenuAction}" />
+              <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="10,5" />
+              <c:ToolButton x:Name="FullScreenButton" Click="ToggleFullScreen" Content="全屏显示" Icon="Fullscreen" Style="{StaticResource MenuAction}" />
+              <c:ToolButton Click="Minimize" Content="最小化" Icon="Minimize" Style="{StaticResource MenuAction}" />
+              <c:ToolButton x:Name="ExitAction" Click="Exit" Content="退出" Icon="Exit" Foreground="#C7354B" Style="{StaticResource MenuAction}" />
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="DetailsPopup" Width="{StaticResource DockWidth}" Placement="Bottom" VerticalOffset="6" FallbackToRight="True" BottomClearance="62" PlacementTarget="{Binding ElementName=CaptureCard}">
+          <Border Style="{StaticResource FloatingPanel}" Padding="10">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,9">
+                <c:LineIcon Kind="Camera" Width="17" Height="17" Margin="0,0,7,0" Foreground="{DynamicResource AccentVioletText}" />
+                <TextBlock Name="DetailsTitle" Text="设备" FontSize="13" FontWeight="SemiBold" />
+              </DockPanel>
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly" MaxHeight="{Binding ActualHeight, ElementName=InterfaceLayer, Converter={StaticResource PopupHeight}}">
+                <capture:CameraPanel x:Name="CameraOptions" IsQuickPanel="True" />
+              </ScrollViewer>
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="PresetPopup" Width="{StaticResource DockWidth}" PlacementTarget="{Binding ElementName=CaptureCard}">
+          <Border Style="{StaticResource FloatingPanel}" Padding="6">
+            <StackPanel>
+              <DockPanel Margin="8,6,8,8">
+                <c:LineIcon Kind="Palette" Width="17" Height="17" Margin="0,0,7,0" Foreground="{DynamicResource AccentVioletText}" />
+                <TextBlock Text="处理预设" FontSize="13" FontWeight="SemiBold" />
+              </DockPanel>
+              <ScrollViewer Name="PresetChoicesScroll" MaxHeight="208" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                <StackPanel Name="PresetChoices">
+                  <c:ToolButton Click="ChooseScanPreset" Content="不处理" Icon="Image" Tag="-1" Style="{StaticResource PresetOption}" />
+                  <c:ToolButton Click="ChooseScanPreset" Content="自然作业" Icon="Pages" Tag="1" Style="{StaticResource PresetOption}" />
+                  <c:ToolButton Click="ChooseScanPreset" Content="纯净作业" Icon="Scan" Tag="2" Style="{StaticResource PresetOption}" />
+                </StackPanel>
+              </ScrollViewer>
+              <Border Name="ScanQueueSummary" Visibility="Collapsed" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="0,1,0,0" Margin="8,6,8,0">
+                <TextBlock Name="ScanStatus" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="2,7,2,2" />
+              </Border>
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="TimerPopup" Width="{StaticResource DockWidth}" Placement="Bottom" VerticalOffset="6" PlacementTarget="{Binding ElementName=CaptureCard}">
+          <Border Style="{StaticResource FloatingPanel}" Padding="8">
+            <StackPanel>
+              <DockPanel Margin="6,4,6,8">
+                <c:LineIcon Kind="Timer" Width="17" Height="17" Margin="0,0,7,0" Foreground="{DynamicResource AccentVioletText}" />
+                <TextBlock Text="拍摄间隔" FontSize="13" FontWeight="SemiBold" />
+              </DockPanel>
+              <UniformGrid Name="TimerChoices" Columns="4">
+                <c:ToolButton Click="ChooseDelay" Content="3s" Tag="3" Style="{StaticResource DelayOption}" />
+                <c:ToolButton Click="ChooseDelay" Content="5s" Tag="5" Style="{StaticResource DelayOption}" />
+                <c:ToolButton Click="ChooseDelay" Content="7s" Tag="7" Style="{StaticResource DelayOption}" />
+                <c:ToolButton Click="ChooseDelay" Content="10s" Tag="10" Style="{StaticResource DelayOption}" />
+              </UniformGrid>
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="PhotoProcessPopup" Width="{StaticResource DockWidth}" PlacementTarget="{Binding ElementName=PhotoProcessButton}">
+          <Border Style="{StaticResource FloatingPanel}" Padding="8">
+            <StackPanel>
+              <DockPanel Margin="6,5,6,3">
+                <c:LineIcon x:Name="PhotoStateIcon" Kind="Image" Width="17" Height="17" Margin="0,0,7,0" Foreground="{DynamicResource AccentVioletText}" />
+                <TextBlock Text="照片处理" FontSize="13" FontWeight="SemiBold" />
+              </DockPanel>
+              <TextBlock Name="PhotoProcessStatus" Text="原图 · 尚未处理" MaxHeight="48" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="6,3,6,10" />
+              <UniformGrid Columns="2">
+                <c:ToolButton x:Name="OriginalVersionAction" Click="ShowOriginalVersion" Content="原图" Style="{StaticResource DelayOption}" />
+                <c:ToolButton x:Name="VersionAction" Click="ShowProcessedVersion" Content="处理图" Style="{StaticResource DelayOption}" />
+              </UniformGrid>
+              <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="6,10,6,6" />
+              <c:ToolButton x:Name="PhotoPresetButton" Click="ShowPresets" Content="自然作业" Icon="Palette" Style="{StaticResource MenuAction}" ToolTip="选择处理预设" />
+              <c:ToolButton x:Name="ReprocessAction" Click="Reprocess" Content="开始处理" Icon="Scan" Style="{StaticResource MenuAction}" />
+              <c:ToolButton x:Name="CancelProcessAction" Click="CancelScan" Content="取消处理" Icon="Exit" Style="{StaticResource MenuAction}" Visibility="Collapsed" />
+              <TextBlock Name="PhotoQueueStatus" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="6,7,6,3" />
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+        <c:DockFlyout x:Name="AnnotationPopup" Width="{StaticResource DockWidth}" PlacementTarget="{Binding ElementName=PenButton}">
+          <Border Style="{StaticResource FloatingPanel}" Padding="8">
+            <StackPanel>
+              <UniformGrid Name="InkColors" Columns="6" Rows="2" Margin="0,0,0,2">
+                <c:ToolButton Click="ChooseInkColor" Content="红色" Tag="#FF3038" Foreground="#FF3038" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="橙色" Tag="#FF8500" Foreground="#FF8500" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="黄色" Tag="#FFCF00" Foreground="#FFCF00" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="绿色" Tag="#00C853" Foreground="#00C853" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="青色" Tag="#00BCD4" Foreground="#00BCD4" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="蓝色" Tag="#0066FF" Foreground="#0066FF" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="紫色" Tag="#7C3CFF" Foreground="#7C3CFF" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="粉色" Tag="#FF43A6" Foreground="#FF43A6" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="棕色" Tag="#8B4D24" Foreground="#8B4D24" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="灰色" Tag="#9CA3AF" Foreground="#9CA3AF" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="黑色" Tag="#242B39" Foreground="#242B39" Style="{StaticResource InkColorChoice}" />
+                <c:ToolButton Click="ChooseInkColor" Content="白色" Tag="#FFFFFF" Style="{StaticResource InkColorChoice}" />
+              </UniformGrid>
+              <DockPanel Margin="2,7,2,3">
+                <TextBlock Text="粗细 · 屏幕像素" FontSize="11" Foreground="{DynamicResource TextSecondary}" />
+                <TextBlock Name="InkWidthValue" Text="3px" FontSize="11" HorizontalAlignment="Right" />
+              </DockPanel>
+              <UniformGrid Name="InkWidths" Columns="3">
+                <c:ToolButton Click="ChooseInkWidth" Content="3px" Tag="3" Style="{StaticResource InkWidthChoice}" />
+                <c:ToolButton Click="ChooseInkWidth" Content="5px" Tag="5" Style="{StaticResource InkWidthChoice}" />
+                <c:ToolButton Click="ChooseInkWidth" Content="8px" Tag="8" Style="{StaticResource InkWidthChoice}" />
+              </UniformGrid>
+              <Slider Name="InkWidthSlider" Minimum="2" Maximum="32" Value="3" TickFrequency="1" IsSnapToTickEnabled="True" Style="{StaticResource SettingsSlider}" Height="28" AutomationProperties.Name="批注粗细，屏幕像素" ValueChanged="InkWidthChanged" />
+              <TextBlock Text="单指书写 · 双指缩放 · 多指平移" TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource TextSecondary}" Margin="2,4,2,1" />
+            </StackPanel>
+          </Border>
+        </c:DockFlyout>
+      </Canvas>
+      <Grid VerticalAlignment="Bottom" Margin="8" ZIndex="1">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition />
+          <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+        <Border Name="LeftToolbar" Width="{StaticResource DockWidth}" Style="{StaticResource ToolbarPanel}">
+          <Grid>
+            <Border Width="1" Height="18" Background="{DynamicResource SurfaceBorder}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+            <StackPanel Orientation="Horizontal">
+              <c:ToolButton x:Name="MenuButton" Click="ShowMenu" Content="菜单" Icon="Menu" />
+              <c:ToolButton x:Name="PageNumberButton" Click="ToggleLeftAlbum" Content="0/0" Icon="Pages" ToolTip="左侧相册" AutomationProperties.Name="左侧页码与相册" />
+              <c:ToolButton x:Name="LeftPrevious" Click="PreviousPage" Content="上一页" Icon="Previous" />
+              <c:ToolButton x:Name="LeftNext" Click="NextPage" Content="下一页" Icon="Next" />
+              <c:ToolButton x:Name="LeftEnter" Click="EnterCaptureRound" Content="讲解" Icon="Present" Style="{StaticResource WideDockAction}" ToolTip="从本轮拍摄的第一张开始讲解" Visibility="Collapsed" />
+            </StackPanel>
+          </Grid>
+        </Border>
+        <StackPanel Name="CenterToolbar" Grid.ColumnSpan="3" HorizontalAlignment="Center" Orientation="Horizontal">
+          <Border Style="{StaticResource ToolbarPanel}" Margin="0,0,6,0">
+            <StackPanel Orientation="Horizontal">
+              <c:ToolButton x:Name="MoveButton" Click="SelectMove" Content="移动" Icon="Move" IsActive="True" />
+              <c:ToolButton x:Name="PenButton" Click="SelectPen" Content="批注" Icon="Pen" ToolTip="单指写字，双指移动缩放；再次轻触可设置笔刷" />
+              <c:ToolButton x:Name="EraserButton" Click="SelectEraser" Content="橡皮" Icon="Eraser" ToolTip="局部擦除：慢擦小，快擦大" />
+              <c:ToolButton x:Name="InkUndoButton" Click="UndoInk" Content="撤销" Icon="Undo" ToolTip="撤销 · Ctrl+Z" />
+              <c:ToolButton x:Name="InkRedoButton" Click="RedoInk" Content="重做" Icon="Redo" ToolTip="重做 · Ctrl+Y" />
+            </StackPanel>
+          </Border>
+          <Border Name="ReturnLivePanel" Style="{StaticResource ToolbarPanel}">
+            <StackPanel Orientation="Horizontal">
+              <c:ToolButton x:Name="ReturnLiveButton" Click="ReturnLive" Content="返回实况" Icon="Video" />
+              <c:ToolButton x:Name="PhotoProcessButton" Click="ShowPhotoProcessing" Content="处理" Icon="Adjust" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+        <Border Name="RightToolbar" Grid.Column="2" Width="{StaticResource DockWidth}" Style="{StaticResource ToolbarPanel}">
+          <Grid>
+            <Border Width="1" Height="18" Background="{DynamicResource SurfaceBorder}" HorizontalAlignment="Center" IsHitTestVisible="False" />
+            <StackPanel Orientation="Horizontal">
+              <c:ToolButton x:Name="RightPrevious" Click="PreviousPage" Content="上一页" Icon="Previous" />
+              <c:ToolButton x:Name="RightNext" Click="NextPage" Content="下一页" Icon="Next" />
+              <c:ToolButton x:Name="RightEnter" Click="EnterCaptureRound" Content="讲解" Icon="Present" Style="{StaticResource WideDockAction}" ToolTip="从本轮拍摄的第一张开始讲解" Visibility="Collapsed" />
+              <c:ToolButton x:Name="RightPageNumberButton" Click="ToggleAlbum" Content="0/0" Icon="Pages" ToolTip="右侧相册" AutomationProperties.Name="右侧页码与相册" />
+              <c:ToolButton x:Name="ImportButton" Click="OpenImage" Content="导入" Icon="Import" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Grid>
+</Window>

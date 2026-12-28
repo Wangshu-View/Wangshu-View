@@ -1,0 +1,15 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="Exhibit.App.Capture.WaitingCameraView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:startup="clr-namespace:Exhibit.App.Startup" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center" xmlns:capture="clr-namespace:Exhibit.App.Capture">
+  <Viewbox Stretch="Uniform" StretchDirection="DownOnly" MaxWidth="550" Margin="24">
+    <Grid Width="520" Height="200">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Margin="16,0,0,0">
+        <TextBlock Text="等待展台连接" FontSize="27" FontWeight="SemiBold" Foreground="{DynamicResource OnCanvasText}" />
+        <TextBlock Text="请连接展台摄像头" Margin="1,15,0,0" FontSize="15" Foreground="{DynamicResource OnCanvasText}" Opacity=".88" />
+        <TextBlock Text="也可在拍摄区左下角选择设备" Margin="1,7,0,0" FontSize="13" Foreground="{DynamicResource OnCanvasText}" Opacity=".7" />
+      </StackPanel>
+      <Viewbox Width="210" Height="200" HorizontalAlignment="Right" VerticalAlignment="Center" ClipToBounds="True">
+        <startup:LighthouseIllustration x:Name="Lighthouse" />
+      </Viewbox>
+    </Grid>
+  </Viewbox>
+</UserControl>

@@ -1,0 +1,562 @@
+0x18002f400  Unknown exception
+0x18002f448  bad array new length
+0x18002f460  vector too long
+0x18002f497  ?UUUUUU
+0x18002f568  Stroke model has not yet been initialized
+0x18002f598  Received duplicate input
+0x18002f5b8  Inputs travel backwards in time
+0x18002f5d8  Invalid EventType.
+0x18002f5f0  Prediction has been disabled by StrokeModelParams.
+0x18002f628  Cannot construct prediction when no stroke is in-progress
+0x18002f668  Received down event while stroke is in-progress
+0x18002f698  Received up event while no stroke is in-progress
+0x18002f6d0  Received move event while no stroke is in-progress
+0x18002f708  deque<T> too long
+0x18002f740  LoopContractionMitigationParameters::speed_lower_bound must be smaller or equal to LoopContractionMitigationParameters::speed_upper_bound and greater than or equal to 0. Actual values: lower_bound:$0, upper_bound: $1
+0x18002f820  LoopContractionMitigationParameters::interpolation_strength_at_speed_lower_bound must be greater or equal to LoopContractionMitigationParameters::interpolation_strength_at_speed_upper_bound and in the interval [0, 1]. Actual values: at_lower_bound:$0, at_upper_bound: $1
+0x18002f930  LoopContractionMitigationParameters::min_speed_sampling_window must be in the interval [0, $0]. Actual value: $1
+0x18002f9a8  PositionModelerParams::spring_mass_constant
+0x18002f9d8  PositionModelerParams::drag_ratio
+0x18002fa00  SamplingParams::min_output_rate
+0x18002fa20  SamplingParams::end_of_stroke_stopping_distance
+0x18002fa50  SamplingParams::end_of_stroke_max_iterations
+0x18002fa80  SamplingParams::end_of_stroke_max_iterations must be at most $0. Actual value: $1
+0x18002fad8  SamplingParams::max_outputs_per_call
+0x18002fb00  SamplingParams::max_estimated_angle_to_traverse_per_input
+0x18002fb40  SamplingParams::max_estimated_angle_to_traverse_per_input must be less than kPi ($0). Actual value: $1
+0x18002fba8  WobbleSmootherParams::timeout
+0x18002fbc8  WobbleSmootherParams::speed_floor
+0x18002fbf0  WobbleSmootherParams::speed_ceiling
+0x18002fc20  WobbleSmootherParams::speed_ceiling must be greater than or equal to WobbleSmootherParams::speed_floor ($0). Actual value: $1
+0x18002fca0  KalmanPredictorParams::process_noise
+0x18002fcc8  KalmanPredictorParams::measurement_noise
+0x18002fcf8  KalmanPredictorParams::min_stable_iteration
+0x18002fd28  KalmanPredictorParams::max_time_samples
+0x18002fd50  KalmanPredictorParams::min_catchup_velocity
+0x18002fd80  KalmanPredictorParams::acceleration_weight
+0x18002fdb0  KalmanPredictorParams::jerk_weight
+0x18002fde0  KalmanPredictorParams::ConfidenceParams::desired_number_of_samples
+0x18002fe30  KalmanPredictorParams::ConfidenceParams::max_estimation_distance
+0x18002fe78  KalmanPredictorParams::ConfidenceParams::min_travel_speed
+0x18002feb8  KalmanPredictorParams::ConfidenceParams::max_travel_speed
+0x18002ff00  KalmanPredictorParams::ConfidenceParams::max_travel_speed must be greater than or equal to KalmanPredictorParams::ConfidenceParams::min_travel_speed ($0). Actual value: $1
+0x18002ffb0  KalmanPredictorParams::ConfidenceParams::max_linear_deviation
+0x18002fff0  KalmanPredictorParams::ConfidenceParams::baseline_linearity_confidence must lie in the interval [0, 1]. Actual value: $0
+0x180030070  `StylusStateModelerParams::project_to_segment_along_normal_is_enabled` must be true if `PositionModelerParams::LoopContractionMitigationParameters::is_enabled` is true.
+0x180030120  $0 must be greater than zero. Actual value: $1
+0x180030150  $0 must be greater than or equal to zero. Actual value: $1
+0x180030190  $0 is NaN
+0x1800301a0  $0 is infinite
+0x1800301e8  string too long
+0x180030200  Non-finite inputs: this=%v; other=%v.
+0x180030230  Unknown Input.event_type.
+0x180030250  Input.position.x
+0x180030268  Input.position.y
+0x180030280  Input.time
+0x1800302c0  Non-finite or enormous inputs. tip_state.velocity=$0; tip_state.position=$1; end.position=$2.
+0x180030320  Input events are too far apart; requested $0 > $1 samples.
+0x1800303f7  ?UUUUUU
+0x1800303ff  ?UUUUUU
+0x180030450  An OK status is not a valid constructor argument to StatusOr<T>
+0x18003049b  \native\InkModeler\vendor\abseil-cpp-bc257a88f7c1939f24e0379f14a3589e926c950c\absl\status\statusor.cc
+0x180030508  Attempting to fetch value instead of handling error 
+0x180030578  UNKNOWN
+0x180030580  CANCELLED
+0x180030590  INVALID_ARGUMENT
+0x1800305a8  DEADLINE_EXCEEDED
+0x1800305c0  NOT_FOUND
+0x1800305d0  ALREADY_EXISTS
+0x1800305e0  PERMISSION_DENIED
+0x1800305f8  UNAUTHENTICATED
+0x180030608  RESOURCE_EXHAUSTED
+0x180030620  FAILED_PRECONDITION
+0x180030638  ABORTED
+0x180030640  OUT_OF_RANGE
+0x180030650  UNIMPLEMENTED
+0x180030660  UNAVAILABLE
+0x180030670  DATA_LOSS
+0x180030698  invalid string position
+0x1800306b0  invalid string_view position
+0x1800306f0  Check %s failed: %s
+0x180030888  TryLock succeeded 
+0x1800308a0  TryLock failed 
+0x1800308b0  ReaderTryLock succeeded 
+0x1800308d0  ReaderTryLock failed 
+0x1800308e8  Lock blocking 
+0x1800308f8  Lock returning 
+0x180030908  ReaderLock blocking 
+0x180030920  ReaderLock returning 
+0x180030938  Unlock 
+0x180030940  ReaderUnlock 
+0x180030950  Wait on 
+0x180030960  Wait unblocked 
+0x180030970  Signal on 
+0x180030980  SignalAll on 
+0x18003099b  \native\InkModeler\vendor\abseil-cpp-bc257a88f7c1939f24e0379f14a3589e926c950c\absl\synchronization\mutex.cc
+0x180030a20  detected illegal recursion into Mutex code
+0x180030a50  s->waitp == nullptr || s->waitp == waitp || s->suppress_fatal_errors
+0x180030a98  bad skip in DequeueAllWakeable
+0x180030ab8  pw->skip == nullptr
+0x180030ad0  detected illegal recursion in Mutex code
+0x180030b00  s->waitp != nullptr || s->suppress_fatal_errors
+0x180030b40  Check (v & (kMuWriter | kMuReader)) != (kMuWriter | kMuReader) failed: %s: Mutex corrupt: both reader and writer lock held: %p
+0x180030bc0  Check (v & (kMuWait | kMuWrWait)) != kMuWrWait failed: %s: Mutex corrupt: waiting writer with no waiters: %p
+0x180030c30  waitp->thread->waitp == nullptr || waitp->thread->suppress_fatal_errors
+0x180030c80  Enqueue to empty list failed
+0x180030ca0  new_h != nullptr
+0x180030cb8  Enqueue to list failed
+0x180030cd0  Unlock
+0x180030ce0  waitp == nullptr || waitp->thread->waitp == nullptr || waitp->thread->suppress_fatal_errors
+0x180030d40  UnlockSlow is confused
+0x180030d58  waitp != nullptr
+0x180030d70  waiters disappeared during Enqueue()!
+0x180030d98  Mutex queue changed beneath us
+0x180030db8  old_h == nullptr || h->maybe_unlocking
+0x180030de0  illegal skip from head
+0x180030df8  old_h->skip == nullptr
+0x180030e10  h->skip == nullptr
+0x180030e28  pw not w's predecessor
+0x180030e40  pw->next == w
+0x180030e50  unexpected empty wake list
+0x180030e70  wake_list != kPerThreadSynchNull
+0x180030e98  slow release
+0x180030ea8  thread should hold at least a read lock on Mutex %p %s
+0x180030ee0  waiting when shouldn't be
+0x180030f00  waitp->thread->waitp == nullptr
+0x180030f5b  \native\InkModeler\vendor\abseil-cpp-bc257a88f7c1939f24e0379f14a3589e926c950c\absl\synchronization\internal\win32_waiter.cc
+0x180030fd8  SleepConditionVariableSRW failed: %lu
+0x1800310e8  Fixed/UTC
+0x18003128b  \native\InkModeler\vendor\abseil-cpp-bc257a88f7c1939f24e0379f14a3589e926c950c\absl/base/internal/spinlock.h
+0x1800312f8  thread should hold the lock on SpinLock
+0x18003132b  \native\InkModeler\vendor\abseil-cpp-bc257a88f7c1939f24e0379f14a3589e926c950c\absl\base\internal\low_level_alloc.cc
+0x1800313a0  block not big enough for even one level
+0x1800313c8  level >= 1
+0x1800313d8  element not in freelist
+0x1800313f0  e == found
+0x180031400  haven't left Arena region
+0x18003141c  left_
+0x180031428  LowLevelAlloc arithmetic overflow
+0x180031450  sum >= a
+0x180031460  too few levels in Next()
+0x180031480  i < prev->levels
+0x180031498  bad magic number in Next()
+0x1800314b8  next->header.magic == Magic(kMagicUnallocated, &next->header)
+0x1800314f8  bad arena pointer in Next()
+0x180031518  next->header.arena == arena
+0x180031538  unordered freelist
+0x180031550  prev < next
+0x180031560  malformed freelist
+0x180031580  reinterpret_cast<char *>(prev) + prev->header.size < reinterpret_cast<char *>(next)
+0x1800315d8  bad magic number in AddToFreelist()
+0x180031600  f->header.magic == Magic(kMagicAllocated, &f->header)
+0x180031638  bad arena pointer in AddToFreelist()
+0x180031660  f->header.arena == arena
+0x180031680  nothing in arena to free
+0x1800316a0  arena->allocation_count > 0
+0x1800316c0  VirtualAlloc failed
+0x1800316d8  new_pages != nullptr
+0x1800316f0  s->header.arena == arena
+0x180031870  UUUUUUUUUUUUUUUU
+0x180031900  UUUUUUUUUUUUUUU
+0x180031af0  UUUUUUUUUUUUUUU
+0x180031bd0  fffffffffffffff
+0x180031c10  UUUUUUUUUUUUUUU
+0x180031c70  DDDDDDDDDDDDDDD
+0x180031d10  VUUUUUUUUUUUUUU
+0x180031d30  gffffffffffffff
+0x180031da0  VUUUUUUUUUUUUUU
+0x180031dd0  xwwwwwwwwwwwwww
+0x180031df0  yxxxxxxxxxxxxxx
+0x180032190  UUUUUUU
+0x180032200  fffffff
+0x180032220  UUUUUUU
+0x180032250  DDDDDDD
+0x1800322a8  VUUUUUU
+0x1800322b8  gffffff
+0x1800322f0  VUUUUUU
+0x180032308  xwwwwww
+0x180032318  yxxxxxx
+0x1800323e0  0123456789abcdef
+0x180032400  000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff
+0x180032718  UUUUUUUU
+0x180032760  UUUUUUU
+0x180032940  Check size <= std::numeric_limits<size_t>::max() - original_size failed: 
+0x180032990  size_t overflow
+0x1800329ab  \native\InkModeler\vendor\abseil-cpp-bc257a88f7c1939f24e0379f14a3589e926c950c\absl\strings\substitute.cc
+0x1800342da  =9tau
+0x180034428  Vtube
+0x180034629  wqBv/?
+0x180034963  xuRCk
+0x180034d7f  kde2?/
+0x180034f34  +~xYZ
+0x180035086  j[uRDZZ
+0x1800354bf  I7Cxl2i5n
+0x180035c00  @@@@@@@@@hHHHH@@@@@@@@@@@@@@@@@@(
+0x180035d20   !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`ABCDEFGHIJKLMNOPQRSTUVWXYZ{|}~
+0x180035e20   !"#$%&'()*+,-./0123456789:;<=>?@abcdefghijklmnopqrstuvwxyz[\]^_`abcdefghijklmnopqrstuvwxyz{|}~
+0x1800360b3  Azs@Oo
+0x180036700  ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/
+0x180036750  ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_
+0x1800367e8   ... (message truncated)
+0x180036808  [%s : %d] RAW: 
+0x180036820  bad allocation
+0x180036848  bad function call
+0x180037040  success
+0x180037048  address family not supported
+0x180037068  address in use
+0x180037078  address not available
+0x180037090  already connected
+0x1800370a8  argument list too long
+0x1800370c0  argument out of domain
+0x1800370d8  bad address
+0x1800370e8  bad file descriptor
+0x180037100  bad message
+0x180037110  broken pipe
+0x180037120  connection aborted
+0x180037138  connection already in progress
+0x180037158  connection refused
+0x180037170  connection reset
+0x180037188  cross device link
+0x1800371a0  destination address required
+0x1800371c0  device or resource busy
+0x1800371d8  directory not empty
+0x1800371f0  executable format error
+0x180037208  file exists
+0x180037218  file too large
+0x180037228  filename too long
+0x180037240  function not supported
+0x180037258  host unreachable
+0x180037270  identifier removed
+0x180037288  illegal byte sequence
+0x1800372a0  inappropriate io control operation
+0x1800372c8  interrupted
+0x1800372d8  invalid argument
+0x1800372f0  invalid seek
+0x180037300  io error
+0x180037310  is a directory
+0x180037320  message size
+0x180037330  network down
+0x180037340  network reset
+0x180037350  network unreachable
+0x180037368  no buffer space
+0x180037378  no child process
+0x180037390  no link
+0x180037398  no lock available
+0x1800373b0  no message available
+0x1800373c8  no message
+0x1800373d8  no protocol option
+0x1800373f0  no space on device
+0x180037408  no stream resources
+0x180037420  no such device or address
+0x180037440  no such device
+0x180037450  no such file or directory
+0x180037470  no such process
+0x180037480  not a directory
+0x180037490  not a socket
+0x1800374a0  not a stream
+0x1800374b0  not connected
+0x1800374c0  not enough memory
+0x1800374d8  not supported
+0x1800374e8  operation canceled
+0x180037500  operation in progress
+0x180037518  operation not permitted
+0x180037530  operation not supported
+0x180037548  operation would block
+0x180037560  owner dead
+0x180037570  permission denied
+0x180037588  protocol error
+0x180037598  protocol not supported
+0x1800375b0  read only file system
+0x1800375c8  resource deadlock would occur
+0x1800375e8  resource unavailable try again
+0x180037608  result out of range
+0x180037620  state not recoverable
+0x180037638  stream timeout
+0x180037648  text file busy
+0x180037658  timed out
+0x180037668  too many files open in system
+0x180037688  too many files open
+0x1800376a0  too many links
+0x1800376b0  too many symbolic link levels
+0x1800376d0  value too large
+0x1800376e0  wrong protocol type
+0x180039d90  GetSystemTimePreciseAsFileTime
+0x180039db0  GetTempPath2W
+0x180039dc8  0123456789abcdefghijklmnopqrstuvwxyz
+0x180039e18  0123456789abcdefghijklmnopqrstuvwxyz
+0x18003a020  bad exception
+0x18003a740  __based(
+0x18003a750  __cdecl
+0x18003a758  __stdcall
+0x18003a768  __thiscall
+0x18003a778  __fastcall
+0x18003a788  __vectorcall
+0x18003a798  __preserve_none
+0x18003a7a8  __clrcall
+0x18003a7b4  __eabi
+0x18003a7c0  __swift_1
+0x18003a7d0  __swift_2
+0x18003a7e0  __swift_3
+0x18003a7f0  __ptr64
+0x18003a7f8  __restrict
+0x18003a808  __unaligned
+0x18003a818  restrict(
+0x18003a830   delete
+0x18003a858  operator
+0x18003a8d0  `vftable'
+0x18003a8e0  `vbtable'
+0x18003a8f0  `vcall'
+0x18003a8f8  `typeof'
+0x18003a908  `local static guard'
+0x18003a920  `string'
+0x18003a930  `vbase destructor'
+0x18003a948  `vector deleting destructor'
+0x18003a968  `default constructor closure'
+0x18003a988  `scalar deleting destructor'
+0x18003a9a8  `vector constructor iterator'
+0x18003a9c8  `vector destructor iterator'
+0x18003a9e8  `vector vbase constructor iterator'
+0x18003aa10  `virtual displacement map'
+0x18003aa30  `eh vector constructor iterator'
+0x18003aa58  `eh vector destructor iterator'
+0x18003aa78  `eh vector vbase constructor iterator'
+0x18003aaa0  `copy constructor closure'
+0x18003aac0  `udt returning'
+0x18003aad4  `RTTI
+0x18003aae0  `local vftable'
+0x18003aaf0  `local vftable constructor closure'
+0x18003ab14   new[]
+0x18003ab20   delete[]
+0x18003ab30  `omni callsig'
+0x18003ab40  `placement delete closure'
+0x18003ab60  `placement delete[] closure'
+0x18003ab80  `managed vector constructor iterator'
+0x18003aba8  `managed vector destructor iterator'
+0x18003abd0  `eh vector copy constructor iterator'
+0x18003abf8  `eh vector vbase copy constructor iterator'
+0x18003ac28  `dynamic initializer for '
+0x18003ac48  `dynamic atexit destructor for '
+0x18003ac70  `vector copy constructor iterator'
+0x18003ac98  `vector vbase copy constructor iterator'
+0x18003acc8  `managed vector copy constructor iterator'
+0x18003acf8  `local static thread guard'
+0x18003ad18  operator "" 
+0x18003ad28  operator co_await
+0x18003ad40  operator<=>
+0x18003ad50   Type Descriptor'
+0x18003ad68   Base Class Descriptor at (
+0x18003ad88   Base Class Array'
+0x18003ada0   Class Hierarchy Descriptor'
+0x18003adc0   Complete Object Locator'
+0x18003ade0  `anonymous namespace'
+0x18003aec0  FlsAlloc
+0x18003aed8  FlsFree
+0x18003aee8  FlsGetValue
+0x18003af00  FlsSetValue
+0x18003af18  InitializeCriticalSectionEx
+0x18003af38  _hypotf
+0x18003af47  Gacosf
+0x18003b0d8  (null)
+0x18003b610   !"#$%&'()*+,-./0123456789:;<=>?@abcdefghijklmnopqrstuvwxyz[\]^_`abcdefghijklmnopqrstuvwxyz{|}~
+0x18003b790   !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`ABCDEFGHIJKLMNOPQRSTUVWXYZ{|}~
+0x18003b9bc  [aOni*{
+0x18003ba93  eLK(w
+0x18003bd35  obwQ4
+0x18003c380  CorExitProcess
+0x18003c7bc  Sunday
+0x18003c7c4  Monday
+0x18003c7d0  Tuesday
+0x18003c7d8  Wednesday
+0x18003c7e8  Thursday
+0x18003c7f4  Friday
+0x18003c800  Saturday
+0x18003c840  January
+0x18003c848  February
+0x18003c854  March
+0x18003c85c  April
+0x18003c874  August
+0x18003c880  September
+0x18003c890  October
+0x18003c898  November
+0x18003c8a8  December
+0x18003c8d0  dddd, MMMM dd, yyyy
+0x18003cd7c  log10
+0x18003cdb4  atan2
+0x18003cdd8  floor
+0x18003cdf0  ldexp
+0x18003cdf8  _cabs
+0x18003ce00  _hypot
+0x18003ce10  frexp
+0x18003ce24  _logb
+0x18003ce30  _nextafter
+0x18003cec0  NAN(SNAN)
+0x18003ced0  nan(snan)
+0x18003cee0  NAN(IND)
+0x18003cef0  nan(ind)
+0x18003d500  AreFileApisANSI
+0x18003d518  FlsGetValue2
+0x18003d530  LCMapStringEx
+0x18003d548  LocaleNameToLCID
+0x18003d560  AppPolicyGetProcessTerminationMethod
+0x18003d5ec  1#INF
+0x18003d5f4  1#QNAN
+0x18003d5fc  1#SNAN
+0x18003d604  1#IND
+0x180040a50  UUUUUU
+0x180040a80  UUUUUU
+0x180040b01  TUUUU
+0x18004138f  =imb;D
+0x180041587  >jtm}S
+0x18004166e  3>fvw
+0x1800416a2  *StO9>T
+0x180041a42  uzKs@>
+0x180041a8d  kE>fvw
+0x180041f7f  ?UUUUUU
+0x180043080  .text$di
+0x180043094  .text$mn
+0x1800430a8  .text$mn$00
+0x1800430bc  .text$mn$21
+0x1800430d0  .text$x
+0x1800430e0  .text$yd
+0x1800430f4  .idata$5
+0x180043108  .00cfg
+0x180043118  .CRT$XCA
+0x18004312c  .CRT$XCC
+0x180043140  .CRT$XCL
+0x180043154  .CRT$XCZ
+0x180043168  .CRT$XDA
+0x18004317c  .CRT$XDZ
+0x180043190  .CRT$XIA
+0x1800431a4  .CRT$XIC
+0x1800431b8  .CRT$XIZ
+0x1800431cc  .CRT$XLA
+0x1800431e0  .CRT$XLC
+0x1800431f4  .CRT$XLD
+0x180043208  .CRT$XLZ
+0x18004321c  .CRT$XPA
+0x180043230  .CRT$XPX
+0x180043244  .CRT$XPXA
+0x180043258  .CRT$XPZ
+0x18004326c  .CRT$XTA
+0x180043280  .CRT$XTZ
+0x180043294  .rdata
+0x1800432a4  .rdata$00
+0x1800432b8  .rdata$T
+0x1800432cc  .rdata$r
+0x1800432e0  .rdata$voltmd
+0x1800432f8  .rdata$zzzdbg
+0x180043310  .rtc$IAA
+0x180043324  .rtc$IZZ
+0x180043338  .rtc$TAA
+0x18004334c  .rtc$TZZ
+0x180043370  .tls$
+0x180043380  .tls$ZZZ
+0x180043394  .xdata
+0x1800433a4  .xdata$x
+0x1800433b8  .edata
+0x1800433c8  .idata$2
+0x1800433dc  .idata$3
+0x1800433f0  .idata$4
+0x180043404  .idata$6
+0x180043418  .data
+0x180043428  .data$r
+0x180043438  .data$rs
+0x18004345c  .pdata
+0x18004346c  .fptable
+0x180043480  .rsrc$01
+0x180043494  .rsrc$02
+0x180046fda  WangshuInkModeler.dll
+0x180046ff0  ws_ink_create
+0x180046ffe  ws_ink_destroy
+0x18004700d  ws_ink_live_models
+0x180047020  ws_ink_preview
+0x18004702f  ws_ink_update
+0x180047332  GetLastError
+0x180047342  InitializeSRWLock
+0x180047356  ReleaseSRWLockExclusive
+0x180047370  AcquireSRWLockExclusive
+0x18004738a  InitializeConditionVariable
+0x1800473a8  WakeConditionVariable
+0x1800473c0  SleepConditionVariableSRW
+0x1800473dc  Sleep
+0x1800473e4  GetProcAddress
+0x1800473f6  LoadLibraryExW
+0x180047408  WideCharToMultiByte
+0x18004741e  RtlCaptureStackBackTrace
+0x18004743a  GetCurrentProcess
+0x18004744e  GetSystemInfo
+0x18004745e  VirtualAlloc
+0x18004746e  GetCurrentThreadId
+0x180047484  GetLogicalProcessorInformation
+0x1800474a4  KERNEL32.dll
+0x1800474b4  CloseHandle
+0x1800474c2  SwitchToThread
+0x1800474d4  QueryPerformanceCounter
+0x1800474ee  QueryPerformanceFrequency
+0x18004750a  EnterCriticalSection
+0x180047522  LeaveCriticalSection
+0x18004753a  InitializeCriticalSectionEx
+0x180047558  DeleteCriticalSection
+0x180047570  EncodePointer
+0x180047580  DecodePointer
+0x180047590  MultiByteToWideChar
+0x1800475a6  GetSystemTimeAsFileTime
+0x1800475c0  GetModuleHandleW
+0x1800475d4  GetStringTypeW
+0x1800475e6  GetCPInfo
+0x1800475f2  RtlCaptureContext
+0x180047606  RtlLookupFunctionEntry
+0x180047620  RtlVirtualUnwind
+0x180047634  UnhandledExceptionFilter
+0x180047650  SetUnhandledExceptionFilter
+0x18004766e  TerminateProcess
+0x180047682  IsProcessorFeaturePresent
+0x18004769e  GetCurrentProcessId
+0x1800476b4  InitializeSListHead
+0x1800476ca  IsDebuggerPresent
+0x1800476de  GetStartupInfoW
+0x1800476f0  RtlPcToFileHeader
+0x180047704  RaiseException
+0x180047716  RtlUnwindEx
+0x180047724  InterlockedFlushSList
+0x18004773c  SetLastError
+0x18004774c  InitializeCriticalSectionAndSpinCount
+0x180047774  TlsAlloc
+0x180047780  TlsGetValue
+0x18004778e  TlsSetValue
+0x18004779c  TlsFree
+0x1800477a6  FreeLibrary
+0x1800477b4  WriteFile
+0x1800477c0  GetConsoleOutputCP
+0x1800477d6  GetConsoleMode
+0x1800477e8  GetModuleHandleExW
+0x1800477fe  ExitProcess
+0x18004780c  GetModuleFileNameW
+0x180047822  HeapAlloc
+0x18004782e  HeapFree
+0x18004783a  GetStdHandle
+0x18004784a  GetFileType
+0x180047858  FlsAlloc
+0x180047864  FlsGetValue
+0x180047872  FlsSetValue
+0x180047880  FlsFree
+0x18004788a  VirtualProtect
+0x18004789c  LCMapStringW
+0x1800478ac  FlushFileBuffers
+0x1800478c0  SetFilePointerEx
+0x1800478d4  SetStdHandle
+0x1800478e4  HeapReAlloc
+0x1800478f2  FindClose
+0x1800478fe  FindFirstFileExW
+0x180047912  FindNextFileW
+0x180047922  IsValidCodePage
+0x180047934  GetACP
+0x18004793e  GetOEMCP
+0x18004794a  GetCommandLineA
+0x18004795c  GetCommandLineW
+0x18004796e  GetEnvironmentStringsW
+0x180047988  FreeEnvironmentStringsW
+0x1800479a2  GetProcessHeap
+0x1800479b4  CreateFileW
+0x1800479c2  WriteConsoleW
+0x1800479d2  HeapSize

@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="Exhibit.Core/Exhibit.Core.csproj" />
+  <Project Path="Exhibit.Scanning/Exhibit.Scanning.csproj" />
+  <Project Path="Exhibit/Exhibit.csproj" />
+</Solution>

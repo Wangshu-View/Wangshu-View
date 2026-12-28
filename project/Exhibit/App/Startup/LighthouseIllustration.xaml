@@ -1,0 +1,27 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="Exhibit.App.Startup.LighthouseIllustration" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="162" Height="154" IsHitTestVisible="False" xmlns:startup="clr-namespace:Exhibit.App.Startup;assembly=Exhibit">
+  <Canvas Width="162" Height="154">
+    <Path Data="M0,154 C18,136 39,135 58,141 C79,119 107,122 123,133 C138,128 152,130 162,137 L162,154" Fill="{DynamicResource IconBlueLight}" />
+    <Path Data="M29,154 C51,142 66,142 82,146 C101,129 133,129 162,144 L162,154" Fill="{DynamicResource IconVioletBack}" />
+    <Path Data="M61,154 C82,149 99,145 118,149 C134,143 150,145 162,147 L162,154" Fill="{DynamicResource IconBlueBack}" />
+    <Path Name="LighthouseBeam" Data="M101.5,63 L9,46 Q5,66 9,86 L101.5,69" Fill="{DynamicResource IconPinkBack}">
+      <UIElement.RenderTransform>
+        <ScaleTransform x:Name="BeamSweep" CenterX="101.5" CenterY="66" />
+      </UIElement.RenderTransform>
+    </Path>
+    <Path Data="M85,137 L92,77 L111,77 L119,137 Q102,141 85,137" Fill="{DynamicResource IconVioletLight}" Stroke="{DynamicResource IconVioletEdge}" StrokeThickness="1" />
+    <Path Data="M107,79 L111,79 L119,137 Q110,139 105,138" Fill="{DynamicResource IconVioletBack}" />
+    <Path Data="M90,97 L113,97 L115,108 L88,108" Fill="{DynamicResource IconBlueBase}" />
+    <Path Data="M97,137 L97,124 Q101,118 106,124 L106,138" Fill="{DynamicResource IconVioletEdge}" Opacity=".78" />
+    <Path Data="M87,77 L116,77 L116,81 Q100,84 87,81" Fill="{DynamicResource Accent}" />
+    <Border Canvas.Left="92" Canvas.Top="56" Width="19" Height="21" CornerRadius="2" Background="{DynamicResource IconPinkLight}" BorderBrush="{DynamicResource IconBlueEdge}" BorderThickness="1.2">
+      <Grid>
+        <Rectangle HorizontalAlignment="Center" Width="1" Fill="{DynamicResource IconBlueEdge}" />
+        <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentPink}" Opacity=".82" />
+      </Grid>
+    </Border>
+    <Path Data="M85,56 Q96,45 101.5,44 Q108,46 118,56 Q102,59 85,56" Fill="{DynamicResource Accent}" />
+    <Path Data="M101.5,44 L101.5,39" Stroke="{DynamicResource IconBlueEdge}" StrokeThickness="1.5" StrokeStartLineCap="Round" />
+    <Path Data="M56,143 Q67,141 78,144 M124,144 Q140,143 150,147" Stroke="{DynamicResource IconBlueBase}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+  </Canvas>
+</UserControl>

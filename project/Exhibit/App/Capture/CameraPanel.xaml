@@ -1,0 +1,97 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<UserControl x:Class="Exhibit.App.Capture.CameraPanel" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:Exhibit.App.Controls" xmlns:capture="clr-namespace:Exhibit.App.Capture">
+  <FrameworkElement.Resources>
+    <ResourceDictionary>
+      <Style x:Key="QuickOnly" TargetType="{x:Type FrameworkElement}">
+        <Setter Property="Visibility" Value="Collapsed" />
+        <Style.Triggers>
+          <DataTrigger Value="True" Binding="{Binding IsQuickPanel, RelativeSource={RelativeSource AncestorType={x:Type capture:CameraPanel}}}">
+            <Setter Property="Visibility" Value="Visible" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="FullOnly" TargetType="{x:Type FrameworkElement}">
+        <Setter Property="Visibility" Value="Visible" />
+        <Style.Triggers>
+          <DataTrigger Value="True" Binding="{Binding IsQuickPanel, RelativeSource={RelativeSource AncestorType={x:Type capture:CameraPanel}}}">
+            <Setter Property="Visibility" Value="Collapsed" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+      <Style x:Key="CameraAction" TargetType="{x:Type Button}" BasedOn="{StaticResource SmallButton}">
+        <Style.Triggers>
+          <DataTrigger Value="True" Binding="{Binding IsQuickPanel, RelativeSource={RelativeSource AncestorType={x:Type capture:CameraPanel}}}">
+            <Setter Property="Background" Value="{DynamicResource DockActionBackground}" />
+            <Setter Property="Margin" Value="2" />
+          </DataTrigger>
+        </Style.Triggers>
+      </Style>
+    </ResourceDictionary>
+  </FrameworkElement.Resources>
+  <StackPanel>
+    <TextBlock Text="摄像头" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,5" />
+    <ComboBox Name="Devices" Style="{StaticResource Field}" FontSize="12" ToolTip="选择设备后自动连接并记忆" SelectionChanged="DeviceChanged">
+      <ItemsControl.ItemTemplate>
+        <DataTemplate>
+          <TextBlock TextTrimming="CharacterEllipsis" Text="{Binding Name}" ToolTip="{Binding Name}" />
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ComboBox>
+    <StackPanel Style="{StaticResource FullOnly}">
+      <TextBlock Text="原生画质" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,10,0,5" />
+      <ComboBox Name="Formats" Style="{StaticResource Field}" FontSize="12" ToolTip="原生采集分辨率，不降低照片画质" SelectionChanged="FormatChanged">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate>
+            <TextBlock TextWrapping="Wrap" Text="{Binding Label}" />
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ComboBox>
+      <Grid Margin="0,10,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto" />
+          <ColumnDefinition />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="8" />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="方向" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,8,0" />
+        <ComboBox Name="Orientation" Grid.Column="1" FontSize="12" Style="{StaticResource Field}" SelectionChanged="TransformChanged">
+          <ComboBoxItem Content="竖屏" />
+          <ComboBoxItem Content="横屏" />
+          <ComboBoxItem Content="原始方向" />
+        </ComboBox>
+        <TextBlock Grid.Row="2" Text="旋转" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,0,8,0" />
+        <ComboBox Name="Rotation" Grid.Row="2" Grid.Column="1" FontSize="12" Style="{StaticResource Field}" SelectionChanged="TransformChanged">
+          <ComboBoxItem Content="0°" />
+          <ComboBoxItem Content="90° 顺时针" />
+          <ComboBoxItem Content="180°" />
+          <ComboBoxItem Content="270° 顺时针" />
+        </ComboBox>
+      </Grid>
+    </StackPanel>
+    <TextBlock Name="Info" Text="等待设备" TextWrapping="Wrap" MaxHeight="44" TextTrimming="CharacterEllipsis" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,9,0,5" />
+    <UniformGrid Name="Recovery" Columns="2" Visibility="Collapsed" Margin="0,0,0,6">
+      <Button Name="RetryButton" Content="重新连接" Style="{StaticResource CameraAction}" MinHeight="42" Click="RetryCamera" />
+      <Button Name="Privacy" Content="相机权限" Style="{StaticResource CameraAction}" MinHeight="42" Click="OpenPrivacy" />
+    </UniformGrid>
+    <TextBlock Name="FocusStatusLabel" Text="对焦状态 · 未连接" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,5" />
+    <UniformGrid Columns="2">
+      <Button Name="LockButton" Content="锁焦" ToolTip="锁定当前焦距" c:ButtonGlyph.Icon="Lock" Style="{StaticResource CameraAction}" MinHeight="44" IsEnabled="False" Click="LockFocus" />
+      <Button Name="FocusButton" Content="对焦" ToolTip="重新自动对焦" c:ButtonGlyph.Icon="Focus" Style="{StaticResource CameraAction}" MinHeight="44" IsEnabled="False" Click="Refocus" />
+    </UniformGrid>
+    <UniformGrid Columns="2" Style="{StaticResource QuickOnly}" Margin="0,2,0,0">
+      <Button Name="RotateLeftButton" Content="向左转" ToolTip="逆时针旋转 90°" c:ButtonGlyph.Icon="RotateLeft" Style="{StaticResource CameraAction}" MinHeight="44" Click="RotateLeft" />
+      <Button Name="RotateRightButton" Content="向右转" ToolTip="顺时针旋转 90°" c:ButtonGlyph.Icon="RotateRight" Style="{StaticResource CameraAction}" MinHeight="44" Click="RotateRight" />
+    </UniformGrid>
+    <StackPanel Style="{StaticResource FullOnly}">
+      <Button Content="对焦校准" c:ButtonGlyph.Icon="Focus" Style="{StaticResource CameraAction}" MinHeight="44" HorizontalAlignment="Left" Margin="0,10,0,0" Click="CalibrateFocus" />
+      <TextBlock Name="CalibrationSummary" Text="用文字纸测量三次，记录这台设备的对焦参考时长。" FontSize="11" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,5,0,0" />
+      <Expander Header="设备参数" FontSize="12" Margin="0,8,0,0" Foreground="{DynamicResource TextPrimary}">
+        <StackPanel Name="Parameters" Margin="0,6,0,0" />
+      </Expander>
+      <TextBlock Text="选择即应用并记忆" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,8,0,0" />
+    </StackPanel>
+  </StackPanel>
+</UserControl>

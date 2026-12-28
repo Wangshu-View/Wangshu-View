@@ -1,0 +1,365 @@
+===== EXPORT ws_ink_create @ 0x180002250 size 828 =====
+  0x180002250  mov      qword ptr [rsp + 8], rbx                  
+  0x180002255  push     rdi                                       
+  0x180002256  sub      rsp, 0x160                                
+  0x18000225d  movaps   xmmword ptr [rsp + 0x150], xmm6           
+  0x180002265  movaps   xmm6, xmm0                                
+  0x180002268  xor      edi, edi                                  
+  0x18000226a  call     0x18001cd10                               
+  0x18000226f  test     ax, ax                                    
+  0x180002272  jg       0x18000256c                               
+  0x180002278  xorps    xmm1, xmm1                                
+  0x18000227b  comiss   xmm1, xmm6                                
+  0x18000227e  jae      0x18000256c                               
+  0x180002284  mulss    xmm6, dword ptr [rip + 0x2d224]            ; f32(500)
+  0x18000228c  mov      byte ptr [rsp + 0xb0], dil                
+  0x180002294  mov      dword ptr [rsp + 0xb4], 0xbf800000        
+  0x18000229f  mov      dword ptr [rsp + 0xb8], 0xbf800000        
+  0x1800022aa  mov      dword ptr [rsp + 0xbc], 0xbf800000        
+  0x1800022b5  mov      dword ptr [rsp + 0xc0], 0xbf800000        
+  0x1800022c0  movsd    xmm0, qword ptr [rip + 0x2d1f0]            ; f64(-1)
+  0x1800022c8  movsd    qword ptr [rsp + 0xc8], xmm0              
+  0x1800022d1  movsd    qword ptr [rsp + 0xe8], xmm0              
+  0x1800022da  mov      byte ptr [rsp + 0x70], 1                  
+  0x1800022df  movsd    xmm1, qword ptr [rip + 0x2d1b1]            ; f64(0.0208333333333)
+  0x1800022e7  movaps   xmm3, xmm6                                
+  0x1800022ea  mulss    xmm3, dword ptr [rip + 0x2d17e]            ; f32(0.0149999997)
+  0x1800022f2  movaps   xmm2, xmm6                                
+  0x1800022f5  mulss    xmm2, dword ptr [rip + 0x2d17b]            ; f32(0.0799999982)
+  0x1800022fd  movups   xmm0, xmmword ptr [rsp + 0x70]            
+  0x180002302  unpcklpd xmm0, xmm1                                
+  0x180002306  movaps   xmmword ptr [rsp + 0x90], xmm0            
+  0x18000230e  unpcklps xmm3, xmm2                                
+  0x180002311  movsd    qword ptr [rsp + 0xa0], xmm3              
+  0x18000231a  mov      dword ptr [rsp + 0xa8], 0x39b1ffbf        
+  0x180002325  mov      dword ptr [rsp + 0xac], 0x42900000        
+  0x180002330  movsd    xmm0, qword ptr [rip + 0x2d170]            ; f64(360)
+  0x180002338  movsd    qword ptr [rsp + 0xd0], xmm0              
+  0x180002341  mov      dword ptr [rsp + 0xd8], 0x3a83126f        
+  0x18000234c  mov      dword ptr [rsp + 0xdc], 0x14              
+  0x180002357  mov      dword ptr [rsp + 0xe0], 0x7d0             
+  0x180002362  mov      byte ptr [rsp + 0xf0], 1                  
+  0x18000236a  movdqa   xmm3, xmmword ptr [rip + 0x2d14e]          ; i32(-1717986918)
+  0x180002372  mov      dword ptr [rsp + 0x30], 4                 
+  0x18000237a  mov      dword ptr [rsp + 0x34], 0x14              
+  0x180002382  movaps   xmm2, xmm6                                
+  0x180002385  divss    xmm2, dword ptr [rip + 0x2d127]            ; f32(1000)
+  0x18000238d  mov      dword ptr [rsp + 0x3c], 0x3f000000        
+  0x180002395  mov      dword ptr [rsp + 0x40], 0x3dcccccd        
+  0x18000239d  movsd    xmm1, qword ptr [rip + 0x2d0eb]            ; f64(0.0166666666667)
+  0x1800023a5  mov      dword ptr [rsp + 0x50], 0xa               
+  0x1800023ad  mov      dword ptr [rsp + 0x54], 0x3c75c28f        
+  0x1800023b5  movaps   xmm4, xmm6                                
+  0x1800023b8  mulss    xmm4, dword ptr [rip + 0x2d0b4]            ; f32(0.0500000007)
+  0x1800023c0  mulss    xmm6, dword ptr [rip + 0x2d0b8]            ; f32(0.25)
+  0x1800023c8  movss    xmm5, dword ptr [rip + 0x2d0b4]            ; f32(0.400000006)
+  0x1800023d0  movups   xmmword ptr [rsp + 0xf8], xmm3            
+  0x1800023d8  movaps   xmm0, xmmword ptr [rsp + 0x30]            
+  0x1800023dd  shufps   xmm0, xmm0, 0xd2                          
+  0x1800023e1  movss    xmm0, xmm2                                
+  0x1800023e5  shufps   xmm0, xmm0, 0xc9                          
+  0x1800023e9  movups   xmmword ptr [rsp + 0x108], xmm0           
+  0x1800023f1  movaps   xmm0, xmmword ptr [rsp + 0x40]            
+  0x1800023f6  unpcklpd xmm0, xmm1                                
+  0x1800023fa  movups   xmmword ptr [rsp + 0x118], xmm0           
+  0x180002402  movaps   xmm1, xmmword ptr [rsp + 0x50]            
+  0x180002407  shufps   xmm1, xmm1, 0xd2                          
+  0x18000240b  movss    xmm1, xmm4                                
+  0x18000240f  shufps   xmm1, xmm1, 0x27                          
+  0x180002413  movss    xmm1, xmm6                                
+  0x180002417  shufps   xmm1, xmm1, 0x39                          
+  0x18000241b  movups   xmmword ptr [rsp + 0x128], xmm1           
+  0x180002423  movss    xmm0, dword ptr [rip + 0x2d051]            ; f32(0.100000001)
+  0x18000242b  unpcklps xmm0, xmm5                                
+  0x18000242e  movsd    qword ptr [rsp + 0x138], xmm0             
+  0x180002437  mov      byte ptr [rsp + 0x140], 1                 
+  0x18000243f  mov      ecx, 0x3b0                                
+  0x180002444  call     0x180016c10                                ; sub_0x180016c10
+  0x180002449  mov      rbx, rax                                  
+  0x18000244c  mov      qword ptr [rsp + 0x178], rax              
+  0x180002454  test     rax, rax                                  
+  0x180002457  je       0x1800024c9                               
+  0x180002459  xor      edx, edx                                  
+  0x18000245b  mov      r8d, 0x3b0                                
+  0x180002461  mov      rcx, rax                                  
+  0x180002464  call     0x18002d070                                ; sub_0x18002d070
+  0x180002469  mov      rcx, rbx                                  
+  0x18000246c  call     0x180001430                                ; sub_0x180001430
+  0x180002471  mov      qword ptr [rbx + 0x35c], rdi              
+  0x180002478  mov      qword ptr [rbx + 0x368], rdi              
+  0x18000247f  mov      dword ptr [rbx + 0x370], 0xbf800000       
+  0x180002489  mov      dword ptr [rbx + 0x374], 0xbf800000       
+  0x180002493  mov      dword ptr [rbx + 0x378], 0xbf800000       
+  0x18000249d  mov      qword ptr [rbx + 0x380], rdi              
+  0x1800024a4  mov      qword ptr [rbx + 0x388], rdi              
+  0x1800024ab  mov      qword ptr [rbx + 0x390], rdi              
+  0x1800024b2  mov      qword ptr [rbx + 0x398], rdi              
+  0x1800024b9  mov      qword ptr [rbx + 0x3a0], rdi              
+  0x1800024c0  mov      qword ptr [rbx + 0x3a8], rdi              
+  0x1800024c7  jmp      0x1800024cc                               
+  0x1800024c9  mov      rbx, rdi                                  
+  0x1800024cc  mov      qword ptr [rsp + 0x180], rbx              
+  0x1800024d4  lea      r8, [rsp + 0x90]                          
+  0x1800024dc  lea      rdx, [rsp + 0x178]                        
+  0x1800024e4  mov      rcx, rbx                                  
+  0x1800024e7  call     0x1800046f0                                ; sub_0x1800046f0
+  0x1800024ec  mov      rdi, qword ptr [rax]                      
+  0x1800024ef  mov      rcx, qword ptr [rsp + 0x178]              
+  0x1800024f7  test     cl, 1                                     
+  0x1800024fa  jne      0x180002502                               
+  0x1800024fc  call     0x18000d780                                ; sub_0x18000d780
+  0x180002501  nop                                                
+  0x180002502  cmp      rdi, 1                                    
+  0x180002506  je       0x18000253e                               
+  0x180002508  test     rbx, rbx                                  
+  0x18000250b  je       0x18000253a                               
+  0x18000250d  lea      rcx, [rbx + 0x398]                        
+  0x180002514  call     0x180001ab0                                ; sub_0x180001ab0
+  0x180002519  lea      rcx, [rbx + 0x380]                        
+  0x180002520  call     0x180001ab0                                ; sub_0x180001ab0
+  0x180002525  mov      rcx, rbx                                  
+  0x180002528  call     0x180001c10                                ; sub_0x180001c10
+  0x18000252d  mov      edx, 0x3b0                                
+  0x180002532  mov      rcx, rbx                                  
+  0x180002535  call     0x180016c4c                               
+  0x18000253a  xor      eax, eax                                  
+  0x18000253c  jmp      0x180002572                               
+  0x18000253e  lea      rcx, [rbx + 0x380]                        
+  0x180002545  mov      edx, 0x800                                
+  0x18000254a  call     0x180002160                                ; sub_0x180002160
+  0x18000254f  lea      rcx, [rbx + 0x398]                        
+  0x180002556  mov      edx, 0x800                                
+  0x18000255b  call     0x180002160                                ; sub_0x180002160
+  0x180002560  lock inc dword ptr [rip + 0x469d9]                  ; f32(0)
+  0x180002567  mov      rax, rbx                                  
+  0x18000256a  jmp      0x180002572                               
+  0x18000256c  xor      eax, eax                                  
+  0x18000256e  jmp      0x180002572                               
+  0x180002570  xor      eax, eax                                  
+  0x180002572  mov      rbx, qword ptr [rsp + 0x170]              
+  0x18000257a  movaps   xmm6, xmmword ptr [rsp + 0x150]           
+  0x180002582  add      rsp, 0x160                                
+  0x180002589  pop      rdi                                       
+  0x18000258a  ret                                                
+  0x18000258b  int3                                               
+
+===== EXPORT ws_ink_destroy @ 0x180002590 size 71 =====
+  0x180002590  test     rcx, rcx                                  
+  0x180002593  je       0x1800025d6                               
+  0x180002595  push     rbx                                       
+  0x180002596  sub      rsp, 0x20                                 
+  0x18000259a  mov      rbx, rcx                                  
+  0x18000259d  add      rcx, 0x398                                
+  0x1800025a4  call     0x180001ab0                                ; sub_0x180001ab0
+  0x1800025a9  lea      rcx, [rbx + 0x380]                        
+  0x1800025b0  call     0x180001ab0                                ; sub_0x180001ab0
+  0x1800025b5  mov      rcx, rbx                                  
+  0x1800025b8  call     0x180001c10                                ; sub_0x180001c10
+  0x1800025bd  mov      edx, 0x3b0                                
+  0x1800025c2  mov      rcx, rbx                                  
+  0x1800025c5  call     0x180016c4c                               
+  0x1800025ca  lock dec dword ptr [rip + 0x4696f]                  ; f32(0)
+  0x1800025d1  add      rsp, 0x20                                 
+  0x1800025d5  pop      rbx                                       
+  0x1800025d6  ret                                                
+
+===== EXPORT ws_ink_live_models @ 0x1800025e0 size 16 =====
+  0x1800025e0  mov      eax, dword ptr [rip + 0x4695a]             ; f32(0)
+  0x1800025e6  nop                                                
+  0x1800025e7  ret                                                
+  0x1800025e8  int3                                               
+  0x1800025e9  int3                                               
+  0x1800025ea  int3                                               
+  0x1800025eb  int3                                               
+  0x1800025ec  int3                                               
+  0x1800025ed  int3                                               
+  0x1800025ee  int3                                               
+  0x1800025ef  int3                                               
+
+===== EXPORT ws_ink_preview @ 0x1800025f0 size 491 =====
+  0x1800025f0  mov      qword ptr [rsp + 0x10], rbx               
+  0x1800025f5  mov      qword ptr [rsp + 0x18], rsi               
+  0x1800025fa  mov      qword ptr [rsp + 0x20], rdi               
+  0x1800025ff  push     r12                                       
+  0x180002601  push     r14                                       
+  0x180002603  push     r15                                       
+  0x180002605  sub      rsp, 0x60                                 
+  0x180002609  movaps   xmmword ptr [rsp + 0x50], xmm6            
+  0x18000260e  mov      r15d, r9d                                 
+  0x180002611  mov      r12, r8                                   
+  0x180002614  movaps   xmm6, xmm1                                
+  0x180002617  mov      rbx, rcx                                  
+  0x18000261a  test     rcx, rcx                                  
+  0x18000261d  jne      0x180002629                               
+  0x18000261f  mov      eax, 0xffffffff                           
+  0x180002624  jmp      0x1800027ba                               
+  0x180002629  lea      rdi, [rcx + 0x380]                        
+  0x180002630  mov      rax, qword ptr [rdi]                      
+  0x180002633  cmp      rax, qword ptr [rdi + 8]                  
+  0x180002637  je       0x18000263d                               
+  0x180002639  mov      qword ptr [rdi + 8], rax                  
+  0x18000263d  lea      rsi, [rcx + 0x398]                        
+  0x180002644  mov      rax, qword ptr [rsi]                      
+  0x180002647  cmp      rax, qword ptr [rsi + 8]                  
+  0x18000264b  je       0x180002651                               
+  0x18000264d  mov      qword ptr [rsi + 8], rax                  
+  0x180002651  call     0x180004a50                                ; sub_0x180004a50
+  0x180002656  comisd   xmm6, xmmword ptr [rip + 0x2ce2a]          ; i32(-755914244)
+  0x18000265e  jbe      0x1800026e8                               
+  0x180002664  movups   xmm0, xmmword ptr [rbx + 0x358]           
+  0x18000266b  movups   xmmword ptr [rsp + 0x28], xmm0            
+  0x180002670  movups   xmm2, xmmword ptr [rbx + 0x368]           
+  0x180002677  movups   xmmword ptr [rsp + 0x38], xmm2            
+  0x18000267c  movsd    xmm0, qword ptr [rbx + 0x378]             
+  0x180002684  movsd    qword ptr [rsp + 0x48], xmm0              
+  0x18000268a  mov      dword ptr [rsp + 0x28], 1                 
+  0x180002692  movsd    xmm1, qword ptr [rip + 0x2ce06]            ; f64(0.1)
+  0x18000269a  minsd    xmm1, xmm6                                
+  0x18000269e  addsd    xmm2, xmm1                                
+  0x1800026a2  movsd    qword ptr [rsp + 0x38], xmm2              
+  0x1800026a8  mov      r9, rdi                                   
+  0x1800026ab  lea      r8, [rsp + 0x28]                          
+  0x1800026b0  lea      rdx, [rsp + 0x20]                         
+  0x1800026b5  mov      rcx, rbx                                  
+  0x1800026b8  call     0x180004b40                                ; sub_0x180004b40
+  0x1800026bd  mov      r14, qword ptr [rax]                      
+  0x1800026c0  mov      rcx, qword ptr [rsp + 0x20]               
+  0x1800026c5  test     cl, 1                                     
+  0x1800026c8  jne      0x1800026d0                               
+  0x1800026ca  call     0x18000d780                                ; sub_0x18000d780
+  0x1800026cf  nop                                                
+  0x1800026d0  cmp      r14, 1                                    
+  0x1800026d4  je       0x1800026e8                               
+  0x1800026d6  mov      rcx, rbx                                  
+  0x1800026d9  call     0x180004960                                ; sub_0x180004960
+  0x1800026de  mov      eax, 0xffffffff                           
+  0x1800026e3  jmp      0x1800027ba                               
+  0x1800026e8  mov      r8, rsi                                   
+  0x1800026eb  lea      rdx, [rsp + 0x80]                         
+  0x1800026f3  mov      rcx, rbx                                  
+  0x1800026f6  call     0x180003b60                                ; sub_0x180003b60
+  0x1800026fb  nop                                                
+  0x1800026fc  mov      rcx, rbx                                  
+  0x1800026ff  call     0x180004960                                ; sub_0x180004960
+  0x180002704  mov      rcx, qword ptr [rsp + 0x80]               
+  0x18000270c  cmp      rcx, 1                                    
+  0x180002710  je       0x180002727                               
+  0x180002712  test     cl, 1                                     
+  0x180002715  jne      0x18000271d                               
+  0x180002717  call     0x18000d780                                ; sub_0x18000d780
+  0x18000271c  nop                                                
+  0x18000271d  mov      eax, 0xffffffff                           
+  0x180002722  jmp      0x1800027ba                               
+  0x180002727  mov      r10, qword ptr [rdi + 8]                  
+  0x18000272b  mov      r8, qword ptr [rsi]                       
+  0x18000272e  mov      rcx, qword ptr [rsi + 8]                  
+  0x180002732  sub      rcx, r8                                   
+  0x180002735  movabs   r11, 0x2aaaaaaaaaaaaaab                   
+  0x18000273f  mov      rax, r11                                  
+  0x180002742  imul     rcx                                       
+  0x180002745  mov      r9, rdx                                   
+  0x180002748  sar      r9, 3                                     
+  0x18000274c  mov      rcx, r9                                   
+  0x18000274f  shr      rcx, 0x3f                                 
+  0x180002753  add      r9, rcx                                   
+  0x180002756  mov      rcx, r10                                  
+  0x180002759  sub      rcx, qword ptr [rdi]                      
+  0x18000275c  mov      rax, r11                                  
+  0x18000275f  imul     rcx                                       
+  0x180002762  sar      rdx, 3                                    
+  0x180002766  mov      rax, rdx                                  
+  0x180002769  shr      rax, 0x3f                                 
+  0x18000276d  add      rdx, rax                                  
+  0x180002770  add      rdx, r9                                   
+  0x180002773  cmp      rdx, 0x800                                
+  0x18000277a  jbe      0x180002783                               
+  0x18000277c  mov      eax, 0xfffffffe                           
+  0x180002781  jmp      0x1800027ba                               
+  0x180002783  mov      rdx, r10                                  
+  0x180002786  mov      rcx, rdi                                  
+  0x180002789  call     0x1800010e0                                ; sub_0x1800010e0
+  0x18000278e  mov      r8d, r15d                                 
+  0x180002791  mov      rdx, r12                                  
+  0x180002794  mov      rcx, rdi                                  
+  0x180002797  call     0x180001d80                                ; sub_0x180001d80
+  0x18000279c  mov      ebx, eax                                  
+  0x18000279e  mov      rcx, qword ptr [rsp + 0x80]               
+  0x1800027a6  test     cl, 1                                     
+  0x1800027a9  jne      0x1800027b1                               
+  0x1800027ab  call     0x18000d780                                ; sub_0x18000d780
+  0x1800027b0  nop                                                
+  0x1800027b1  mov      eax, ebx                                  
+  0x1800027b3  jmp      0x1800027ba                               
+  0x1800027b5  mov      eax, 0xfffffffd                           
+  0x1800027ba  lea      r11, [rsp + 0x60]                         
+  0x1800027bf  mov      rbx, qword ptr [r11 + 0x28]               
+  0x1800027c3  mov      rsi, qword ptr [r11 + 0x30]               
+  0x1800027c7  mov      rdi, qword ptr [r11 + 0x38]               
+  0x1800027cb  movaps   xmm6, xmmword ptr [rsp + 0x50]            
+  0x1800027d0  mov      rsp, r11                                  
+  0x1800027d3  pop      r15                                       
+  0x1800027d5  pop      r14                                       
+  0x1800027d7  pop      r12                                       
+  0x1800027d9  ret                                                
+  0x1800027da  int3                                               
+
+===== EXPORT ws_ink_update @ 0x1800027e0 size 278 =====
+  0x1800027e0  mov      qword ptr [rsp + 0x10], rbx               
+  0x1800027e5  mov      qword ptr [rsp + 0x18], rsi               
+  0x1800027ea  push     rdi                                       
+  0x1800027eb  sub      rsp, 0x50                                 
+  0x1800027ef  mov      rbx, rcx                                  
+  0x1800027f2  test     rcx, rcx                                  
+  0x1800027f5  je       0x1800028d9                               
+  0x1800027fb  cmp      edx, 2                                    
+  0x1800027fe  ja       0x1800028d9                               
+  0x180002804  mov      dword ptr [rsp + 0x20], edx               
+  0x180002808  movss    dword ptr [rsp + 0x24], xmm2              
+  0x18000280e  movss    dword ptr [rsp + 0x28], xmm3              
+  0x180002814  xor      eax, eax                                  
+  0x180002816  mov      dword ptr [rsp + 0x2c], eax               
+  0x18000281a  movsd    xmm0, qword ptr [rsp + 0x80]              
+  0x180002823  movsd    qword ptr [rsp + 0x30], xmm0              
+  0x180002829  movss    xmm1, dword ptr [rsp + 0x88]              
+  0x180002832  movss    dword ptr [rsp + 0x38], xmm1              
+  0x180002838  mov      dword ptr [rsp + 0x3c], 0xbf800000        
+  0x180002840  mov      dword ptr [rsp + 0x40], 0xbf800000        
+  0x180002848  mov      rax, qword ptr [rcx + 0x380]              
+  0x18000284f  cmp      rax, qword ptr [rcx + 0x388]              
+  0x180002856  je       0x18000285f                               
+  0x180002858  mov      qword ptr [rcx + 0x388], rax              
+  0x18000285f  lea      r9, [rcx + 0x380]                         
+  0x180002866  lea      r8, [rsp + 0x20]                          
+  0x18000286b  lea      rdx, [rsp + 0x60]                         
+  0x180002870  call     0x180004b40                                ; sub_0x180004b40
+  0x180002875  mov      rsi, qword ptr [rax]                      
+  0x180002878  mov      rcx, qword ptr [rsp + 0x60]               
+  0x18000287d  test     cl, 1                                     
+  0x180002880  jne      0x180002888                               
+  0x180002882  call     0x18000d780                                ; sub_0x18000d780
+  0x180002887  nop                                                
+  0x180002888  cmp      rsi, 1                                    
+  0x18000288c  je       0x180002895                               
+  0x18000288e  mov      eax, 0xffffffff                           
+  0x180002893  jmp      0x1800028e5                               
+  0x180002895  movups   xmm0, xmmword ptr [rsp + 0x20]            
+  0x18000289a  movups   xmmword ptr [rbx + 0x358], xmm0           
+  0x1800028a1  movups   xmm1, xmmword ptr [rsp + 0x30]            
+  0x1800028a6  movups   xmmword ptr [rbx + 0x368], xmm1           
+  0x1800028ad  movsd    xmm0, qword ptr [rsp + 0x40]              
+  0x1800028b3  movsd    qword ptr [rbx + 0x378], xmm0             
+  0x1800028bb  mov      r8d, dword ptr [rsp + 0x98]               
+  0x1800028c3  mov      rdx, qword ptr [rsp + 0x90]               
+  0x1800028cb  lea      rcx, [rbx + 0x380]                        
+  0x1800028d2  call     0x180001d80                                ; sub_0x180001d80
+  0x1800028d7  jmp      0x1800028e5                               
+  0x1800028d9  mov      eax, 0xffffffff                           
+  0x1800028de  jmp      0x1800028e5                               
+  0x1800028e0  mov      eax, 0xfffffffd                           
+  0x1800028e5  mov      rbx, qword ptr [rsp + 0x68]               
+  0x1800028ea  mov      rsi, qword ptr [rsp + 0x70]               
+  0x1800028ef  add      rsp, 0x50                                 
+  0x1800028f3  pop      rdi                                       
+  0x1800028f4  ret                                                
+  0x1800028f5  int3                                               
+
