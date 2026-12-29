@@ -212,7 +212,7 @@ public sealed class CaptureModeSelector : RangeBase
 		{
 			CancelDrag();
 		}
-		OnLostTouchCapture(e);
+		base.OnLostTouchCapture(e);
 	}
 
 	protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
@@ -254,7 +254,7 @@ public sealed class CaptureModeSelector : RangeBase
 		{
 			CancelDrag();
 		}
-		OnLostMouseCapture(e);
+		base.OnLostMouseCapture(e);
 	}
 
 	protected override void OnKeyDown(KeyEventArgs e)
@@ -270,7 +270,7 @@ public sealed class CaptureModeSelector : RangeBase
 		};
 		if (double.IsNaN(num))
 		{
-			OnKeyDown(e);
+			base.OnKeyDown(e);
 			return;
 		}
 		SetCurrentValue(RangeBase.ValueProperty, (object)Math.Clamp(num, 0.0, 2.0));

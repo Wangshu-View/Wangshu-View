@@ -78,7 +78,7 @@
             <TextBlock HorizontalAlignment="Left" Text="{Binding Minimum, ElementName=MainInterfaceScale, StringFormat='{}{0:0}%'}" />
             <TextBlock HorizontalAlignment="Right" Text="{Binding Maximum, ElementName=MainInterfaceScale, StringFormat='{}{0:0}%'}" />
           </Grid>
-          <TextBlock Text="默认 110%，独立于系统缩放。窗口较小时，界面会自动缩小以显示完整工具栏。" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
+          <TextBlock Text="默认 110%，自动适配 4K 高分辨率与系统缩放；窗口较小时自动缩小以显示完整工具栏。" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
         </StackPanel>
       </Border>
       <Border Style="{StaticResource SettingsCard}">

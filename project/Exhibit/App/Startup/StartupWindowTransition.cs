@@ -27,14 +27,30 @@ internal static class StartupWindowTransition
 
 	internal static void Reveal(Window window)
 	{
-		IntPtr handle = new WindowInteropHelper(window).Handle;
-		int value = 0;
-		int num = DwmSetWindowAttribute(handle, 13, ref value, 4);
-		if (num != 0)
+		try
 		{
-			Marshal.ThrowExceptionForHR(num);
+			IntPtr handle = new WindowInteropHelper(window).Handle;
+			int value = 0;
+			int num = DwmSetWindowAttribute(handle, 13, ref value, 4);
+			if (num != 0)
+			{
+				Marshal.ThrowExceptionForHR(num);
+			}
 		}
-		window.Activate();
+		catch (Exception error)
+		{
+			// 取消云母/隐藏属性失败时仍然继续激活窗口，绝不让主窗口停留在不可见状态。
+			CrashJournal.Write("startup-reveal", error);
+		}
+		try
+		{
+			window.ShowInTaskbar = true;
+			window.Activate();
+		}
+		catch (Exception error2)
+		{
+			CrashJournal.Write("startup-activate", error2);
+		}
 	}
 
 	[DllImport("dwmapi.dll")]

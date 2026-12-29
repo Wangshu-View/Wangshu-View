@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<Window x:Class="Exhibit.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sys="clr-namespace:System;assembly=System.Runtime" xmlns:capture="clr-namespace:Exhibit.App.Capture" xmlns:album="clr-namespace:Exhibit.App.Album" xmlns:canvas="clr-namespace:Exhibit.App.Canvas" xmlns:c="clr-namespace:Exhibit.App.Controls" x:Name="HostWindow" Title="望舒展台" Icon="Assets/Wangshu.ico" Width="1280" Height="800" MinWidth="1040" MinHeight="620" Background="{DynamicResource CanvasBackground}" Foreground="{DynamicResource TextPrimary}" FontFamily="Microsoft YaHei UI" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" xmlns:app="clr-namespace:Exhibit.App" PreviewKeyDown="OnKeyDown">
+<Window x:Class="Exhibit.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:sys="clr-namespace:System;assembly=System.Runtime" xmlns:capture="clr-namespace:Exhibit.App.Capture" xmlns:album="clr-namespace:Exhibit.App.Album" xmlns:canvas="clr-namespace:Exhibit.App.Canvas" xmlns:c="clr-namespace:Exhibit.App.Controls" x:Name="HostWindow" Title="望舒展台" Icon="Assets/Wangshu.ico" Width="1280" Height="800" MinWidth="820" MinHeight="440" Background="{DynamicResource CanvasBackground}" Foreground="{DynamicResource TextPrimary}" FontFamily="Microsoft YaHei UI" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" xmlns:app="clr-namespace:Exhibit.App" PreviewKeyDown="OnKeyDown">
   <FrameworkElement.Resources>
     <ResourceDictionary>
       <c:PopupHeightConverter x:Key="PopupHeight" />
@@ -360,9 +360,13 @@
             <StackPanel Orientation="Horizontal">
               <c:ToolButton x:Name="MoveButton" Click="SelectMove" Content="移动" Icon="Move" IsActive="True" />
               <c:ToolButton x:Name="PenButton" Click="SelectPen" Content="批注" Icon="Pen" ToolTip="单指写字，双指移动缩放；再次轻触可设置笔刷" />
-              <c:ToolButton x:Name="EraserButton" Click="SelectEraser" Content="橡皮" Icon="Eraser" ToolTip="局部擦除：慢擦小，快擦大" />
+              <Grid>
+                <c:ToolButton x:Name="EraserButton" Click="SelectEraser" Content="橡皮" Icon="Eraser" ToolTip="局部擦除：慢擦小，快擦大；长按 0.75 秒清空当前笔迹" AutomationProperties.Name="橡皮，长按清空笔迹" />
+                <c:HoldRing x:Name="EraserHoldRing" IsHitTestVisible="False" Visibility="Collapsed" Progress="0" Rotation="0" />
+              </Grid>
               <c:ToolButton x:Name="InkUndoButton" Click="UndoInk" Content="撤销" Icon="Undo" ToolTip="撤销 · Ctrl+Z" />
               <c:ToolButton x:Name="InkRedoButton" Click="RedoInk" Content="重做" Icon="Redo" ToolTip="重做 · Ctrl+Y" />
+              <c:ToolButton x:Name="ImageCenterButton" Click="CenterImage" Content="回中" Icon="Center" ToolTip="图像回中：恢复初始位置和大小" AutomationProperties.Name="图像回中" />
             </StackPanel>
           </Border>
           <Border Name="ReturnLivePanel" Style="{StaticResource ToolbarPanel}">

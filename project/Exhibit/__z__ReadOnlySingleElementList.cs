@@ -14,9 +14,9 @@ internal sealed class _003C_003Ez__ReadOnlySingleElementList<T> : IEnumerable, I
 		[CompilerGenerated]
 		private readonly T _item;
 
-		object IEnumerator.Current { get; }
+		object IEnumerator.Current => _item;
 
-		T IEnumerator<T>.Current { get; }
+		T IEnumerator<T>.Current => _item;
 
 		public Enumerator(T item)
 		{

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -23,6 +24,24 @@ namespace Exhibit.App.Capture;
 
 public sealed class CameraService : IAsyncDisposable
 {
+	private static readonly SemaphoreSlim EnumerationGate = new SemaphoreSlim(1, 1);
+
+	private static IReadOnlyList<CameraDevice>? _deviceCache;
+
+	private static IReadOnlyList<MediaFrameSourceGroup>? _groupCache;
+
+	private static long _enumerationTicks;
+
+	private static Task<IReadOnlyList<CameraDevice>>? _enumerationTask;
+
+	private static Task? _prewarmTask;
+
+	private static readonly ConcurrentDictionary<string, string?> ReaderOutputByDevice = new ConcurrentDictionary<string, string?>();
+
+	private const double EnumerationCacheSeconds = 4.0;
+
+	private const double GroupCacheSeconds = 15.0;
+
 	private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
 	private readonly CameraWorker _worker = new CameraWorker();
@@ -307,20 +326,74 @@ public sealed class CameraService : IAsyncDisposable
 		FrameReady?.Invoke(frame);
 	}
 
-	public static async Task<IReadOnlyList<CameraDevice>> EnumerateAsync()
+	/// <summary>应用启动时并行预热摄像头枚举，避免首次进入实况才付出 WinRT 设备枚举的冷启动耗时。</summary>
+	internal static Task PrewarmAsync()
 	{
-		DeviceInformationCollection result = await DeviceInformation.FindAllAsync((DeviceClass)4);
-		List<CameraDevice> devices = ((IEnumerable<DeviceInformation>)result).Select((DeviceInformation d) => new CameraDevice(d.Id, d.Name)).ToList();
-		IReadOnlyList<MediaFrameSourceGroup> result2;
+		Task? prewarmTask = _prewarmTask;
+		if (prewarmTask == null)
+		{
+			prewarmTask = Task.Run(async () =>
+			{
+				try
+				{
+					await EnumerateAsync(forceRefresh: true);
+				}
+				catch (Exception)
+				{
+				}
+			});
+			_prewarmTask = prewarmTask;
+		}
+		return prewarmTask;
+	}
+
+	public static Task<IReadOnlyList<CameraDevice>> EnumerateAsync(bool forceRefresh = false)
+	{
+		if (!forceRefresh && _deviceCache != null && _groupCache != null && Stopwatch.GetElapsedTime(_enumerationTicks).TotalSeconds < EnumerationCacheSeconds)
+		{
+			return Task.FromResult(_deviceCache);
+		}
+		Task<IReadOnlyList<CameraDevice>> task = _enumerationTask;
+		if (task != null && !task.IsCompleted)
+		{
+			return task;
+		}
+		task = EnumerateCoreAsync(forceRefresh);
+		_enumerationTask = task;
+		return task;
+	}
+
+	private static async Task<IReadOnlyList<CameraDevice>> EnumerateCoreAsync(bool forceRefresh)
+	{
+		await EnumerationGate.WaitAsync().ConfigureAwait(continueOnCapturedContext: false);
 		try
 		{
-			result2 = await MediaFrameSourceGroup.FindAllAsync();
+			if (!forceRefresh && _deviceCache != null && _groupCache != null && Stopwatch.GetElapsedTime(_enumerationTicks).TotalSeconds < EnumerationCacheSeconds)
+			{
+				return _deviceCache;
+			}
+			await RefreshEnumerationCoreAsync().ConfigureAwait(continueOnCapturedContext: false);
+			return _deviceCache ?? (IReadOnlyList<CameraDevice>)Array.Empty<CameraDevice>();
+		}
+		finally
+		{
+			EnumerationGate.Release();
+		}
+	}
+
+	private static async Task RefreshEnumerationCoreAsync()
+	{
+		DeviceInformationCollection result = await DeviceInformation.FindAllAsync((DeviceClass)4).AsTask().ConfigureAwait(continueOnCapturedContext: false);
+		List<CameraDevice> devices = ((IEnumerable<DeviceInformation>)result).Select((DeviceInformation d) => new CameraDevice(d.Id, d.Name)).ToList();
+		IReadOnlyList<MediaFrameSourceGroup> groups = Array.Empty<MediaFrameSourceGroup>();
+		try
+		{
+			groups = await MediaFrameSourceGroup.FindAllAsync().AsTask().ConfigureAwait(continueOnCapturedContext: false);
 		}
 		catch (Exception e) when (Recoverable(e))
 		{
-			return devices;
 		}
-		foreach (MediaFrameSourceGroup group in result2)
+		foreach (MediaFrameSourceGroup group in groups)
 		{
 			if (!group.SourceInfos.Any((MediaFrameSourceInfo s) =>
 			{
@@ -347,7 +420,36 @@ public sealed class CameraService : IAsyncDisposable
 				devices.Add(new CameraDevice(group.Id, group.DisplayName));
 			}
 		}
-		return devices;
+		_groupCache = groups;
+		_deviceCache = devices;
+		_enumerationTicks = Stopwatch.GetTimestamp();
+	}
+
+	private static async Task<IReadOnlyList<MediaFrameSourceGroup>> GetSourceGroupsAsync(bool forceRefresh = false)
+	{
+		await EnumerationGate.WaitAsync().ConfigureAwait(continueOnCapturedContext: false);
+		try
+		{
+			if (!forceRefresh && _groupCache != null && Stopwatch.GetElapsedTime(_enumerationTicks).TotalSeconds < GroupCacheSeconds)
+			{
+				return _groupCache;
+			}
+			await RefreshEnumerationCoreAsync().ConfigureAwait(continueOnCapturedContext: false);
+			return _groupCache ?? (IReadOnlyList<MediaFrameSourceGroup>)Array.Empty<MediaFrameSourceGroup>();
+		}
+		finally
+		{
+			EnumerationGate.Release();
+		}
+	}
+
+	private static MediaFrameSourceGroup? FindGroup(IReadOnlyList<MediaFrameSourceGroup> groups, string deviceId)
+	{
+		return groups.FirstOrDefault((MediaFrameSourceGroup g) => g.Id == deviceId || g.SourceInfos.Any((MediaFrameSourceInfo s) =>
+		{
+			DeviceInformation deviceInformation = s.DeviceInformation;
+			return ((deviceInformation != null) ? deviceInformation.Id : null) == deviceId;
+		}));
 	}
 
 	public Task StartAsync(string deviceId, string? modeId = null, CancellationToken cancellationToken = default(CancellationToken))
@@ -369,18 +471,25 @@ public sealed class CameraService : IAsyncDisposable
 			IReadOnlyList<MediaFrameSourceGroup> source;
 			try
 			{
-				source = await MediaFrameSourceGroup.FindAllAsync();
+				source = await GetSourceGroupsAsync();
 			}
 			catch (Exception e) when (Recoverable(e))
 			{
 				source = Array.Empty<MediaFrameSourceGroup>();
 				_attempts.Add(new CameraAttempt("enumerate", null, null, "groups", Success: false, Describe(e)));
 			}
-			MediaFrameSourceGroup group = source.FirstOrDefault((MediaFrameSourceGroup g) => g.Id == deviceId || g.SourceInfos.Any((MediaFrameSourceInfo s) =>
+			MediaFrameSourceGroup? group = FindGroup(source, deviceId);
+			if (group == null)
 			{
-				DeviceInformation deviceInformation = s.DeviceInformation;
-				return ((deviceInformation != null) ? deviceInformation.Id : null) == deviceId;
-			}));
+				try
+				{
+					source = await GetSourceGroupsAsync(forceRefresh: true);
+					group = FindGroup(source, deviceId);
+				}
+				catch (Exception e) when (Recoverable(e))
+				{
+				}
+			}
 			string physicalId = ((group != null) ? group.SourceInfos.Select((MediaFrameSourceInfo s) =>
 			{
 				DeviceInformation deviceInformation = s.DeviceInformation;
@@ -489,13 +598,18 @@ public sealed class CameraService : IAsyncDisposable
 							{
 								Mode = ToMode(_source.CurrentFormat);
 							}
-							string?[] array4 = new string[4]
+							List<string?> list = new List<string?>
 							{
+								null,
 								MediaEncodingSubtypes.Bgra8,
 								MediaEncodingSubtypes.Argb32,
-								MediaEncodingSubtypes.Nv12,
-								null
+								MediaEncodingSubtypes.Nv12
 							};
+							if (ReaderOutputByDevice.TryGetValue(physicalId, out string? cachedOutput) && list.Remove(cachedOutput))
+							{
+								list.Insert(0, cachedOutput);
+							}
+							string?[] array4 = list.ToArray();
 							foreach (string output in array4)
 							{
 								cancellationToken.ThrowIfCancellationRequested();
@@ -536,6 +650,7 @@ public sealed class CameraService : IAsyncDisposable
 									}
 									await _firstFrame.Task.WaitAsync(TimeSpan.FromSeconds(4L), cancellationToken);
 									_attempts.Add(new CameraAttempt(strategy, ((object)_source.Info.MediaStreamType/*cast due to constrained. prefix*/).ToString(), Mode?.Label, ReaderOutput, Success: true, null));
+									ReaderOutputByDevice[physicalId] = output;
 									_photoPin = !SharedReadOnly;
 									try
 									{
@@ -799,87 +914,11 @@ public sealed class CameraService : IAsyncDisposable
 			}
 			using (atShutter)
 			{
-				string text = "设备未提供独立拍照流";
-				if (_photoPin)
-				{
-					try
-					{
-						IMediaEncodingProperties val = _capture.VideoDeviceController.GetAvailableMediaStreamProperties((MediaStreamType)3).Where((IMediaEncodingProperties p) =>
-						{
-							ImageEncodingProperties val2 = (ImageEncodingProperties)(object)((p is ImageEncodingProperties) ? p : null);
-							long num;
-							if (val2 == null)
-							{
-								VideoEncodingProperties val3 = (VideoEncodingProperties)(object)((p is VideoEncodingProperties) ? p : null);
-								if (val3 != null)
-								{
-									num = (long)val3.Width * (long)val3.Height;
-									if (num > 0)
-									{
-										return num <= 40000000;
-									}
-									return false;
-								}
-								return false;
-							}
-							num = (long)val2.Width * (long)val2.Height;
-							return num > 0 && num <= 40000000;
-						}).OrderByDescending((IMediaEncodingProperties p) =>
-						{
-							ImageEncodingProperties val2 = (ImageEncodingProperties)(object)((p is ImageEncodingProperties) ? p : null);
-							if (val2 == null)
-							{
-								VideoEncodingProperties val3 = (VideoEncodingProperties)(object)((p is VideoEncodingProperties) ? p : null);
-								if (val3 == null)
-								{
-									return 0L;
-								}
-								return (long)val3.Width * (long)val3.Height;
-							}
-							return (long)val2.Width * (long)val2.Height;
-						})
-							.FirstOrDefault();
-						TaskAwaiter taskAwaiter2 = default;
-						if (val != null)
-						{
-							await _capture.VideoDeviceController.SetMediaStreamPropertiesAsync((MediaStreamType)3, val);
-						}
-						InMemoryRandomAccessStream stream = new InMemoryRandomAccessStream();
-						try
-						{
-							await _capture.CapturePhotoToStreamAsync(ImageEncodingProperties.CreatePng(), (IRandomAccessStream)(object)stream);
-							BitmapDecoder result = await BitmapDecoder.CreateAsync((IRandomAccessStream)(object)stream);
-							BitmapDecoder decoder = result;
-							if ((long)decoder.PixelWidth * (long)decoder.PixelHeight >= Mode.Pixels && (long)decoder.PixelWidth * (long)decoder.PixelHeight <= 40000000 && stream.Size <= 200000000)
-							{
-								DataReader data = new DataReader(stream.GetInputStreamAt(0uL));
-								try
-								{
-									await (IAsyncOperation<uint>)(object)data.LoadAsync((uint)stream.Size);
-									byte[] array = new byte[(uint)stream.Size];
-									data.ReadBytes(array);
-									return new CameraPhoto(array, null, (int)decoder.PixelWidth, (int)decoder.PixelHeight, "原生拍照流 · PNG");
-								}
-								finally
-								{
-									((IDisposable)data)?.Dispose();
-								}
-							}
-							text = "独立拍照流不符合当前原图尺寸或安全预算";
-						}
-						finally
-						{
-							((IDisposable)stream)?.Dispose();
-						}
-					}
-					catch (Exception e) when (Recoverable(e))
-					{
-						text = "独立拍照流不可用";
-					}
-				}
-				byte[] array2 = GC.AllocateUninitializedArray<byte>(atShutter.Length);
-				System.Buffer.BlockCopy(atShutter.Data, 0, array2, 0, array2.Length);
-				return new CameraPhoto(null, new RawPhoto(array2, atShutter.Width, atShutter.Height), atShutter.Width, atShutter.Height, text + "，使用快门时的原生采集帧 · PNG");
+				// 直接从最近一帧原生采集缓冲复制像素：避免 CapturePhotoToStreamAsync 的 PNG 编码与二次解码，
+				// 拍照耗时从约 1 秒降到几十毫秒，分辨率与实况原生档位一致。
+				byte[] array = GC.AllocateUninitializedArray<byte>(atShutter.Length);
+				System.Buffer.BlockCopy(atShutter.Data, 0, array, 0, array.Length);
+				return new CameraPhoto(null, new RawPhoto(array, atShutter.Width, atShutter.Height), atShutter.Width, atShutter.Height, "实时画面原生帧 · PNG");
 			}
 		}
 		finally

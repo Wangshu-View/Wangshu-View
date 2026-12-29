@@ -84,12 +84,10 @@ internal static class Program
 				val = val2;
 			}
 			((Application)app).DispatcherUnhandledException += val;
-			if (args.Length == 0)
-			{
-				app.BeginStartupCard();
-			}
 			try
 			{
+				// 应用资源（主题、控件样式）先加载完成；启动卡片改在 OnStartup 的主 UI 线程创建，
+				// 避免与后台线程并发解析同一 ResourceDictionary。
 				app.InitializeComponent();
 				int num2 = ((Application)app).Run();
 				num = ((num2 == 0) ? Environment.ExitCode : num2);

@@ -30,6 +30,7 @@
           <ListBoxItem Content="摄像头" Tag="Camera" />
           <ListBoxItem Content="外观与音效" Tag="Palette" />
           <ListBoxItem Content="启动与硬件" Tag="Device" />
+          <ListBoxItem Content="批注" Tag="Pen" />
           <ListBoxItem Content="关于" Tag="Info" />
         </ListBox>
       </StackPanel>
@@ -112,24 +113,85 @@
       </ScrollViewer>
       <prefs:AppearanceSettingsView x:Name="AppearanceSection" Visibility="Collapsed" />
       <ContentControl Name="HelperSection" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-      <ScrollViewer Name="AboutSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+      <ScrollViewer Name="AnnotationSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
         <StackPanel>
-          <TextBlock Text="关于" Style="{StaticResource SettingsHeading}" />
-          <TextBlock Text="一款为课堂展示而设计的展台。" Style="{StaticResource SettingsIntro}" />
+          <TextBlock Text="批注" Style="{StaticResource SettingsHeading}" />
+          <TextBlock Text="手掌橡皮与清空操作，设置会自动保存。" Style="{StaticResource SettingsIntro}" />
           <Border Style="{StaticResource SettingsCard}">
             <StackPanel>
               <DockPanel>
-                <Image Name="AboutLogo" Source="Assets/Wangshu.png" Width="144" Height="144" RenderOptions.BitmapScalingMode="HighQuality" DockPanel.Dock="Left" Margin="0,0,24,0" />
-                <StackPanel VerticalAlignment="Center">
-                  <TextBlock Text="望舒展台" FontSize="20" FontWeight="SemiBold" />
-                  <TextBlock Name="AboutVersion" Text="Wangshu View" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
-                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Text="{Binding Value, ElementName=PalmThreshold, StringFormat='{}{0:0} DIP'}" />
+                <TextBlock Text="手掌橡皮触发阈值" FontWeight="SemiBold" />
               </DockPanel>
-              <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="0,18" />
-              <TextBlock Text="实况采集 · 拍照讲解 · 有限画布" TextWrapping="Wrap" />
-              <TextBlock Text="课堂里的每一页，都清楚从容。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,9,0,0" />
+              <c:TouchSlider x:Name="PalmThreshold" Minimum="30" Maximum="260" TickFrequency="5" IsSnapToTickEnabled="True" Style="{StaticResource SettingsSlider}" Height="36" ValueChanged="PalmSettingChanged" AutomationProperties.Name="手掌橡皮触发阈值" />
+              <TextBlock Text="触摸接触面积达到该尺寸时判定为手掌，直接作为橡皮擦除而不写字（30–260 DIP）。手指正常书写不受影响。" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
             </StackPanel>
           </Border>
+          <Border Style="{StaticResource SettingsCard}">
+            <StackPanel>
+              <DockPanel>
+                <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Text="{Binding Value, ElementName=PalmSize, StringFormat='{}{0:0} DIP'}" />
+                <TextBlock Text="手掌橡皮默认大小" FontWeight="SemiBold" />
+              </DockPanel>
+              <c:TouchSlider x:Name="PalmSize" Minimum="40" Maximum="320" TickFrequency="10" IsSnapToTickEnabled="True" Style="{StaticResource SettingsSlider}" Height="36" ValueChanged="PalmSettingChanged" AutomationProperties.Name="手掌橡皮默认大小" />
+              <TextBlock Text="手掌落下时橡皮圆的直径（40–320 DIP），越大一次擦除范围越广。" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource SettingsCard}">
+            <StackPanel>
+              <TextBlock Text="手掌橡皮校准" FontWeight="SemiBold" />
+              <TextBlock Text="按提示把整个手掌压在屏幕上，测量当前触屏实际报告的接触面积，自动给出更合适的触发阈值与默认大小。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,10" />
+              <Button x:Name="PalmCalibrationButton" Content="开始手掌校准…" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Click="StartPalmCalibration" AutomationProperties.Name="开始手掌校准" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+      <ScrollViewer Name="AboutSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+        <StackPanel MaxWidth="560" HorizontalAlignment="Stretch">
+          <TextBlock Text="关于" Style="{StaticResource SettingsHeading}" />
+          <TextBlock Text="版本信息与软件更新。" Style="{StaticResource SettingsIntro}" />
+          <Border Style="{StaticResource SettingsCard}" Padding="20,22,20,18">
+            <StackPanel HorizontalAlignment="Center">
+              <Border Width="96" Height="96" CornerRadius="26" Background="{DynamicResource SelectionBackground}">
+                <Image Name="AboutLogo" Source="Assets/Wangshu.png" Width="74" Height="74" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Text="望舒展台" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,0" />
+              <Border Background="{DynamicResource SelectionBackground}" CornerRadius="11" Padding="11,3" HorizontalAlignment="Center" Margin="0,8,0,0">
+                <TextBlock Name="AboutVersion" Text="版本 v0.1.7-dev" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+              </Border>
+              <TextBlock Text="实况采集 · 拍照讲解 · 触控批注" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,10,0,0" />
+              <TextBlock Text="课堂里的每一页，都清楚从容。" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Opacity="0.88" Margin="0,4,0,0" />
+            </StackPanel>
+          </Border>
+          <Border Style="{StaticResource SettingsCard}" Padding="18,16,18,15">
+            <StackPanel>
+              <DockPanel>
+                <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource SelectionBackground}" DockPanel.Dock="Left" Margin="0,0,12,0">
+                  <c:LineIcon Kind="Import" Width="18" Height="18" Foreground="{DynamicResource AccentVioletText}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock Text="软件更新" FontWeight="SemiBold" FontSize="13.5" />
+                  <TextBlock Text="从 GitHub Releases 获取最新版本，自动下载并安装；更新不会改动现有设置与照片。" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="16" />
+                </StackPanel>
+              </DockPanel>
+              <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="0,13,0,13" />
+              <DockPanel>
+                <Button x:Name="CheckUpdateButton" Content="检查更新" c:ButtonGlyph.Icon="Import" Style="{StaticResource SmallButton}" Background="{DynamicResource SelectionBackground}" Foreground="{DynamicResource AccentVioletText}" FontWeight="SemiBold" MinHeight="44" MinWidth="118" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Click="CheckUpdate" AutomationProperties.Name="检查更新" />
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="UpdateStatus" Text="当前版本 v0.1.7-dev" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" />
+                  <TextBlock x:Name="UpdateDetail" Text="点击右侧按钮检查是否有新版本。" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="16" />
+                </StackPanel>
+              </DockPanel>
+              <StackPanel x:Name="UpdateProgressPanel" Visibility="Collapsed" Margin="0,13,0,0">
+                <ProgressBar x:Name="UpdateProgressBar" Style="{StaticResource UpdateProgress}" Value="0" Height="8" />
+                <DockPanel Margin="0,7,0,0">
+                  <TextBlock x:Name="UpdatePercent" DockPanel.Dock="Right" Text="0%" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Margin="10,0,0,0" />
+                  <TextBlock x:Name="UpdatePhase" Text="" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
+          <TextBlock Text="Apache-2.0 开源许可 · Copyright 2026 Wangshu-View" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6" />
         </StackPanel>
       </ScrollViewer>
       <DockPanel Grid.Row="1" Margin="0,6,0,0">

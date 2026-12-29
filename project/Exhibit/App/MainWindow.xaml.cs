@@ -56,14 +56,17 @@ public partial class MainWindow : Window, IComponentConnector
 
 		private readonly PresentationSource _sourceP;
 
+		private readonly double _size;
+
 		private Point _point;
 
 		private TouchAction _action;
 
-		public DiagnosticTouch(int id, UIElement surface, PresentationSource source) : base(id)
+		public DiagnosticTouch(int id, UIElement surface, PresentationSource source, double contactSize = 1.0) : base(id)
 		{
 			_surfaceP = surface;
 			_sourceP = source;
+			_size = contactSize;
 		}
 
 		public void Down(Point point)
@@ -100,7 +103,7 @@ public partial class MainWindow : Window, IComponentConnector
 			}
 			UIElement val = (UIElement)obj;
 			Point val2 = ((val != null) ? _surfaceP.TranslatePoint(_point, val) : _point);
-			return new TouchPoint((TouchDevice)(object)this, val2, new Rect(val2, new Size(1.0, 1.0)), _action);
+			return new TouchPoint((TouchDevice)(object)this, val2, new Rect(val2, new Size(_size, _size)), _action);
 		}
 
 		public override TouchPointCollection GetIntermediateTouchPoints(IInputElement? relativeTo)
@@ -112,6 +115,22 @@ public partial class MainWindow : Window, IComponentConnector
 	}
 
 	private readonly AnnotationStore _annotationStore = new AnnotationStore();
+
+	private readonly AnnotationDocument _liveAnnotationDocument = new AnnotationDocument();
+
+	private const double EraserHoldMilliseconds = 750.0;
+
+	private bool _eraserHoldActive;
+
+	private long _eraserHoldStarted;
+
+	private bool _eraserHoldCompleted;
+
+	private bool _eraserHoldRenderAttached;
+
+	private bool _suppressEraserClick;
+
+	private DispatcherTimer? _eraserHoldHideTimer;
 
 	private long _annotationRequest;
 
@@ -176,6 +195,8 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private bool _cameraInitialized;
 
+	private bool _cameraInitStarted;
+
 	private bool _reconcilingCapture;
 
 	private bool _captureDemandDirty;
@@ -236,11 +257,8 @@ public partial class MainWindow : Window, IComponentConnector
 	{
 		get
 		{
-			if (!_photoMode && (int)WindowState != 1)
-			{
-				return !_closingCamera;
-			}
-			return false;
+			// 看图讲解时保持采集：返回实况无需重新打开摄像头，切换即时完成。
+			return (int)WindowState != 1 && !_closingCamera;
 		}
 	}
 
@@ -915,6 +933,13 @@ public partial class MainWindow : Window, IComponentConnector
 		await Dispatcher.Yield((DispatcherPriority)4);
 		Check(Surface.RenderPasses - renderBefore < 4, "带批注缩放仍只改变共享矩阵，不重建照片场景");
 		Surface.Fit();
+		double fitScale = document.Page.View.Scale;
+		PointD fitOffset = document.Page.View.Offset;
+		Surface.Zoom(1.6);
+		document.Page.View.Pan(new PointD(120.0, -80.0));
+		CenterImage(this, new RoutedEventArgs());
+		Check(Math.Abs(document.Page.View.Scale - fitScale) < 1e-9 && Math.Abs(document.Page.View.Offset.X - fitOffset.X) < 1e-9 && Math.Abs(document.Page.View.Offset.Y - fitOffset.Y) < 1e-9, "图像回中按钮把图片恢复到初始位置和大小");
+		Check(((UIElement)ImageCenterButton).IsVisible && (string)((ContentControl)ImageCenterButton).Content == "回中", "底部批注栏提供图像回中按钮");
 		AnnotationPopup.IsOpen = true;
 		RepositionFlyouts();
 		UpdateLayout();
@@ -927,6 +952,49 @@ public partial class MainWindow : Window, IComponentConnector
 			((BitmapEncoder)val2).Save((Stream)fileStream);
 		}
 		Check(((UIElement)PenButton).IsEnabled && ((UIElement)EraserButton).IsEnabled && (int)((UIElement)CenterToolbar).Visibility == 0, "照片模式启用批注工具并保留图标小字");
+		Surface.SelectAnnotationTool(AnnotationTool.Pen, new BrushSettings(BrushKind.Soft, Color.FromRgb((byte)45, (byte)103, (byte)216), 8.0));
+		int beforePalm = ink.Strokes.Count;
+		DiagnosticTouch drawFinger = new DiagnosticTouch(9210, (UIElement)(object)Surface, source);
+		drawFinger.Down(new Point(530.0, 760.0));
+		for (int i = 1; i <= 10; i++)
+		{
+			drawFinger.Move(new Point(530.0 + i * 3.0, 760.0));
+		}
+		drawFinger.Up();
+		int afterDraw = ink.Strokes.Count;
+		Check(afterDraw == beforePalm + 1, "普通手指接触继续正常书写");
+		DiagnosticTouch palmTouch = new DiagnosticTouch(9211, (UIElement)(object)Surface, source, 320.0);
+		palmTouch.Down(new Point(530.0, 760.0));
+		palmTouch.Move(new Point(560.0, 760.0));
+		palmTouch.Up();
+		Check(ink.Strokes.Count == afterDraw - 1 && !((UIElement)Surface).TouchesCaptured.Any(), "手掌接触面积达到阈值时作为橡皮擦除笔迹且不新增笔迹");
+		ink.Undo();
+		Check(ink.Strokes.Count == afterDraw, "手掌橡皮擦除可一次撤销恢复");
+		DiagnosticTouch nearPalm = new DiagnosticTouch(9212, (UIElement)(object)Surface, source, 60.0);
+		nearPalm.Down(new Point(530.0, 800.0));
+		nearPalm.Move(new Point(560.0, 800.0));
+		nearPalm.Up();
+		Check(ink.Strokes.Count == afterDraw + 1, "接触面积低于手掌阈值时仍按手指书写");
+		ink.Undo();
+		BeginEraserHold();
+		await Task.Delay(220);
+		EraserHoldRender(null, EventArgs.Empty);
+		double midProgress = EraserHoldRing.Progress;
+		Color midColor = EraserHoldRing.CurrentColor;
+		Check(((UIElement)EraserHoldRing).Visibility == Visibility.Visible && midProgress > 0.1 && midProgress < 0.95 && midColor.R > 24 && midColor.R < 229 && ink.Strokes.Count == afterDraw, "长按橡皮出现转动闭合的进度环，中途由黑转红且不提前清空");
+		EndEraserHold();
+		await Task.Delay(60);
+		Check(ink.Strokes.Count == afterDraw && (int)EraserHoldRing.Visibility == 2, "未满 0.75 秒松开只取消长按，不清空笔迹");
+		BeginEraserHold();
+		await Task.Delay(820);
+		EraserHoldRender(null, EventArgs.Empty);
+		Check(_eraserHoldCompleted && Math.Abs(EraserHoldRing.Progress - 1.0) < 0.001 && EraserHoldRing.CurrentColor == Color.FromRgb((byte)229, (byte)52, (byte)48) && ink.Strokes.Count == 0, "长按满 0.75 秒进度环完全闭合变全红并清空当前笔迹");
+		EndEraserHold();
+		_suppressEraserClick = false;
+		await Task.Delay(520);
+		Check((int)EraserHoldRing.Visibility == 2, "松开橡皮后进度环自动隐藏");
+		ink.Undo();
+		Check(ink.Strokes.Count == afterDraw, "长按清空作为一次编辑可撤销恢复全部笔迹");
 		(DrawingGroup Drawing, Size Size) export = Surface.CreateAnnotationExport();
 		await Task.Run(() =>
 		{
@@ -1022,7 +1090,7 @@ public partial class MainWindow : Window, IComponentConnector
 			PhotoRenderPasses = Surface.RenderPasses - routedRender
 		};
 		ReturnLive(this, new RoutedEventArgs());
-		Check((int)((UIElement)CenterToolbar).Visibility == 2 && Surface.AnnotationDocument == null, "返回实况隐藏批注并分离照片墨迹");
+		Check((int)((UIElement)CenterToolbar).Visibility == 0 && Surface.AnnotationDocument != null && Surface.AnnotationDocument != ink, "返回实况保留批注栏并切换到实况批注层");
 		List<object> performance = new List<object>();
 		BrushKind[] array8 = new BrushKind[2]
 		{
@@ -1115,6 +1183,23 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			WriteIndented = true
 		}));
+		ReturnLive(this, new RoutedEventArgs());
+		await Dispatcher.InvokeAsync((Action)(() =>
+		{
+		}), (DispatcherPriority)2);
+		Check(Surface.AnnotationDocument == _liveAnnotationDocument && (int)((UIElement)CenterToolbar).Visibility == 0 && (int)((UIElement)ReturnLivePanel).Visibility == 2 && ((UIElement)PenButton).IsEnabled, "实况状态显示批注栏并启用批注，隐藏图像处理入口");
+		Surface.SelectAnnotationTool(AnnotationTool.Pen, new BrushSettings(BrushKind.Soft, Colors.RoyalBlue, 8.0));
+		DiagnosticTouch liveInk = new DiagnosticTouch(9220, (UIElement)(object)Surface, source);
+		liveInk.Down(new Point(360.0, 420.0));
+		for (int i = 1; i <= 20; i++)
+		{
+			liveInk.Move(new Point(360.0 + i * 6.0, 420.0 + Math.Sin((double)i * 0.3) * 12.0));
+		}
+		liveInk.Up();
+		Check(_liveAnnotationDocument.Strokes.Count == 1 && !((UIElement)Surface).TouchesCaptured.Any(), "实况预览上可直接书写批注");
+		Check(Surface.ClearAnnotationStrokes() && _liveAnnotationDocument.Strokes.Count == 0, "清空逻辑可清空实况批注层");
+		_liveAnnotationDocument.Undo();
+		Check(_liveAnnotationDocument.Strokes.Count == 1, "实况批注清空后可撤销恢复");
 		Surface.SetAnnotationDocument(null);
 		void Check(bool condition, string description)
 		{
@@ -1182,6 +1267,133 @@ public partial class MainWindow : Window, IComponentConnector
 				Surface.CancelAnnotationInput();
 			}
 		};
+		InitializeEraserHold();
+	}
+
+	private void InitializeEraserHold()
+	{
+		EraserButton.PreviewMouseLeftButtonDown += (object? _, MouseButtonEventArgs e) =>
+		{
+			if (((MouseEventArgs)e).StylusDevice == null)
+			{
+				BeginEraserHold();
+			}
+		};
+		EraserButton.PreviewTouchDown += (object? _, TouchEventArgs e) => BeginEraserHold();
+		EraserButton.PreviewStylusDown += (object? _, StylusDownEventArgs e) => BeginEraserHold();
+		EraserButton.PreviewMouseLeftButtonUp += (object? _, MouseButtonEventArgs e) => EndEraserHold();
+		EraserButton.PreviewTouchUp += (object? _, TouchEventArgs e) => EndEraserHold();
+		EraserButton.PreviewStylusUp += (object? _, StylusEventArgs e) => EndEraserHold();
+		EraserButton.LostMouseCapture += (object? _, MouseEventArgs e) => EndEraserHold();
+		EraserButton.LostTouchCapture += (object? _, TouchEventArgs e) => EndEraserHold();
+		EraserButton.LostStylusCapture += (object? _, StylusEventArgs e) => EndEraserHold();
+	}
+
+	private void BeginEraserHold()
+	{
+		if (_eraserHoldActive || !EraserButton.IsEnabled)
+		{
+			return;
+		}
+		_eraserHoldHideTimer?.Stop();
+		_eraserHoldActive = true;
+		_eraserHoldCompleted = false;
+		_suppressEraserClick = false;
+		_eraserHoldStarted = Stopwatch.GetTimestamp();
+		EraserHoldRing.Progress = 0.0;
+		EraserHoldRing.Rotation = 0.0;
+		EraserHoldRing.Visibility = Visibility.Visible;
+		if (!_eraserHoldRenderAttached)
+		{
+			_eraserHoldRenderAttached = true;
+			CompositionTarget.Rendering += EraserHoldRender;
+		}
+	}
+
+	private void EraserHoldRender(object? sender, EventArgs e)
+	{
+		if (!_eraserHoldActive)
+		{
+			return;
+		}
+		double elapsed = Stopwatch.GetElapsedTime(_eraserHoldStarted).TotalMilliseconds;
+		double progress = Math.Clamp(elapsed / 750.0, 0.0, 1.0);
+		EraserHoldRing.Progress = progress;
+		EraserHoldRing.Rotation = progress * 360.0;
+		if (progress >= 1.0 && !_eraserHoldCompleted)
+		{
+			CompleteEraserHold();
+		}
+	}
+
+	private void CompleteEraserHold()
+	{
+		if (_eraserHoldCompleted)
+		{
+			return;
+		}
+		_eraserHoldCompleted = true;
+		EraserHoldRing.Progress = 1.0;
+		EraserHoldRing.Rotation = 0.0;
+		bool cleared = Surface.ClearAnnotationStrokes();
+		_suppressEraserClick = true;
+		Status.Text = cleared ? "已清空当前页笔迹 · 可撤销" : "当前页没有可清空的笔迹";
+	}
+
+	private void EndEraserHold()
+	{
+		if (!_eraserHoldActive)
+		{
+			return;
+		}
+		_eraserHoldActive = false;
+		if (_eraserHoldRenderAttached)
+		{
+			_eraserHoldRenderAttached = false;
+			CompositionTarget.Rendering -= EraserHoldRender;
+		}
+		if (!_eraserHoldCompleted && Stopwatch.GetElapsedTime(_eraserHoldStarted).TotalMilliseconds >= 750.0)
+		{
+			CompleteEraserHold();
+		}
+		if (_eraserHoldCompleted)
+		{
+			EraserHoldRing.Progress = 1.0;
+			HideEraserHoldRingSoon();
+			return;
+		}
+		EraserHoldRing.Visibility = Visibility.Collapsed;
+		EraserHoldRing.Progress = 0.0;
+		EraserHoldRing.Rotation = 0.0;
+	}
+
+	private void HideEraserHoldRingSoon()
+	{
+		if (_eraserHoldHideTimer == null)
+		{
+			_eraserHoldHideTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+			{
+				Interval = TimeSpan.FromMilliseconds(420L)
+			};
+			_eraserHoldHideTimer.Tick += (object? _, EventArgs _) =>
+			{
+				_eraserHoldHideTimer?.Stop();
+				if (!_eraserHoldActive)
+				{
+					EraserHoldRing.Visibility = Visibility.Collapsed;
+					EraserHoldRing.Progress = 0.0;
+					EraserHoldRing.Rotation = 0.0;
+				}
+			};
+		}
+		_eraserHoldHideTimer.Stop();
+		_eraserHoldHideTimer.Start();
+	}
+
+	private void CenterImage(object sender, RoutedEventArgs e)
+	{
+		Surface.Recenter();
+		Status.Text = "图像已回中";
 	}
 
 	private async Task AttachAnnotationsAsync(PageDocument document)
@@ -1214,7 +1426,7 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			return;
 		}
-		bool flag = _photoMode && !_closingCamera && !Album.IsBusy && !Album.IsMulti && Surface.AnnotationDocument != null;
+		bool flag = !_closingCamera && !Album.IsBusy && !Album.IsMulti && Surface.AnnotationDocument != null && (_photoMode || Surface.AnnotationDocument == _liveAnnotationDocument);
 		Surface.InkInputEnabled = flag;
 		if (!flag && Surface.AnnotationDocument != null)
 		{
@@ -1260,8 +1472,13 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void SelectEraser(object sender, RoutedEventArgs e)
 	{
+		if (_suppressEraserClick)
+		{
+			_suppressEraserClick = false;
+			return;
+		}
 		Surface.SelectAnnotationTool(AnnotationTool.Eraser);
-		Status.Text = "局部橡皮 · 慢擦小，快擦大 · 连续擦除可一次撤销";
+		Status.Text = "橡皮 · 慢擦小，快擦大 · 长按 0.75 秒清空当前笔迹";
 	}
 
 	private void ChooseInkBrush(object sender, RoutedEventArgs e)
@@ -1509,6 +1726,7 @@ public partial class MainWindow : Window, IComponentConnector
 				{
 					_livePage = new CanvasPage(num2, num3);
 					Surface.ShowPage(_livePage, (BitmapSource?)(object)bitmap);
+					Surface.SetAnnotationDocument(_liveAnnotationDocument);
 				}
 				Surface.SetImageRotation(num);
 				Surface.UpdateLiveFrame((BitmapSource)(object)bitmap);
@@ -1600,6 +1818,11 @@ public partial class MainWindow : Window, IComponentConnector
 
 	internal async Task InitializeCameraAsync()
 	{
+		if (_cameraInitStarted)
+		{
+			return;
+		}
+		_cameraInitStarted = true;
 		_performanceJournal = new PerformanceJournal(Dispatcher, () =>
 		{
 			return new
@@ -2427,6 +2650,7 @@ public partial class MainWindow : Window, IComponentConnector
 					if (!_photoMode)
 					{
 						Surface.ShowLivePreview(_livePage);
+						Surface.SetAnnotationDocument(_liveAnnotationDocument);
 					}
 				}
 				else
@@ -4710,7 +4934,7 @@ public partial class MainWindow : Window, IComponentConnector
 		UpdateLayout();
 		Check((int)((UIElement)PageNumberButton).Visibility == 0 && ((UIElement)CameraSettingsButton).IsVisible && UiTree.Contains((DependencyObject)(object)CaptureCard, (DependencyObject?)(object)CameraSettingsButton) && (int)((UIElement)LeftEnter).Visibility == 0 && ((FrameworkElement)LeftEnter).Width == 2.0 * ((FrameworkElement)MenuButton).Width && (int)((UIElement)LeftNext).Visibility == 2, "实况左底栏为菜单、页码、双位讲解，设备移至拍摄区");
 		Check((int)((UIElement)RightEnter).Visibility == 0 && ((FrameworkElement)RightEnter).Width == 2.0 * ((FrameworkElement)MenuButton).Width && (int)((UIElement)RightPageNumberButton).Visibility == 0 && (int)((UIElement)ImportButton).Visibility == 0, "实况右底栏为双位讲解、页码、导入");
-		Check((int)((UIElement)CenterToolbar).Visibility == 2, "实况隐藏中栏");
+		Check((int)((UIElement)CenterToolbar).Visibility == 0 && (int)((UIElement)ReturnLivePanel).Visibility == 2 && ((UIElement)PenButton).IsEnabled && ((UIElement)EraserButton).IsEnabled, "实况显示批注栏并启用批注工具，同时隐藏图像处理入口");
 		Point val;
 		int condition;
 		if (Math.Abs(((FrameworkElement)Surface).ActualWidth - ((FrameworkElement)HostLayout).ActualWidth) < 1.0)
@@ -5202,22 +5426,39 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private static double InterfaceLayoutFactor(int percent, double monitorScale, Size available)
 	{
-		double num = (double)percent / (100.0 * monitorScale);
-		if (available.Width > 0.0)
+		if (!double.IsFinite(monitorScale) || monitorScale <= 0.0)
 		{
-			num = Math.Min(num, available.Width / 820.0);
+			monitorScale = 1.0;
 		}
-		if (available.Height > 0.0)
+		double width = available.Width;
+		double height = available.Height;
+		double physicalWidth = width * monitorScale;
+		double physicalHeight = height * monitorScale;
+		// 分辨率系数：以 1920×1080 为 1.0，2K≈1.33，4K=2.0。高分辨率屏幕自动放大界面，
+		// 同时完整保留系统 DPI 缩放，不再除以 monitorScale 抵消系统缩放。
+		double resolutionScale = 1.0;
+		if (physicalWidth > 0.0 && physicalHeight > 0.0)
 		{
-			num = Math.Min(num, available.Height / 440.0);
+			resolutionScale = Math.Clamp(Math.Sqrt(physicalWidth * physicalHeight / (1920.0 * 1080.0)), 1.0, 2.6);
 		}
-		return num;
+		double autoPhysical = Math.Max(monitorScale, resolutionScale);
+		double num = autoPhysical * ((double)percent / 100.0) / monitorScale;
+		if (width > 0.0)
+		{
+			num = Math.Min(num, width / 820.0);
+		}
+		if (height > 0.0)
+		{
+			num = Math.Min(num, height / 440.0);
+		}
+		return Math.Max(0.4, num);
 	}
 
 	private async Task CheckInterfaceScaleAsync(Action<bool, string> check)
 	{
-		Size reference = new Size(1920.0, 1080.0);
-		check(Math.Abs(PhysicalButtonWidth(1.25) - 75.0) < 0.001 && Math.Abs(PhysicalButtonWidth(1.5) - 75.0) < 0.001, "同样大小的屏幕在系统 125% 和 150% 时都以 75 像素显示主栏按钮");
+		check(PhysicalButtonWidth(1.0, 1920.0, 1080.0) < PhysicalButtonWidth(1.25, 1536.0, 864.0) && PhysicalButtonWidth(1.25, 1536.0, 864.0) < PhysicalButtonWidth(1.5, 1280.0, 720.0) && PhysicalButtonWidth(1.5, 2560.0, 1440.0) > PhysicalButtonWidth(1.5, 1280.0, 720.0), "系统缩放越高按钮物理尺寸越大，4K 高分辨率屏幕自动放大控件与点击区域");
+		check(Math.Abs(PhysicalButtonWidth(1.0, 3840.0, 2160.0) - 110.0) < 0.5, "4K 100% 不手动调整也自动放大到约两倍物理尺寸");
+		check(InterfaceLayoutFactor(110, 3.0, new Size(1280.0, 720.0)) >= 1.0 && PhysicalButtonWidth(3.0, 1280.0, 720.0) >= 150.0, "系统缩放 300% 且逻辑空间变小时控件仍保持可读易点的物理尺寸");
 		PresentationPreference saved = PresentationSettings.Current;
 		try
 		{
@@ -5247,17 +5488,16 @@ public partial class MainWindow : Window, IComponentConnector
 			Point val = ((Visual)MenuButton).PointToScreen(default(Point));
 			Point val2 = ((Visual)MenuButton).PointToScreen(new Point(((FrameworkElement)MenuButton).ActualWidth, 0.0));
 			DpiScale dpi = VisualTreeHelper.GetDpi((Visual)(object)HostLayout);
-			double dpiScaleX = dpi.DpiScaleX;
-			double num = 50.0 * dpiScaleX * InterfaceLayoutFactor(percent2, dpiScaleX, ((UIElement)HostLayout).RenderSize);
-			if (Math.Abs(val2.X - val.X - num) < 2.0)
+			double expected = 50.0 * dpi.DpiScaleX * InterfaceLayoutFactor(percent2, dpi.DpiScaleX, ((UIElement)HostLayout).RenderSize);
+			if (Math.Abs(val2.X - val.X - expected) < 2.0)
 			{
 				return Math.Abs(((FrameworkElement)Surface).ActualWidth - ((FrameworkElement)HostLayout).ActualWidth) < 1.0;
 			}
 			return false;
 		}
-		double PhysicalButtonWidth(double dpi)
+		static double PhysicalButtonWidth(double dpiScale, double logicalWidth, double logicalHeight)
 		{
-			return 50.0 * dpi * InterfaceLayoutFactor(150, dpi, new Size(reference.Width / dpi, reference.Height / dpi));
+			return 50.0 * dpiScale * InterfaceLayoutFactor(110, dpiScale, new Size(logicalWidth, logicalHeight));
 		}
 	}
 
@@ -5436,13 +5676,15 @@ public partial class MainWindow : Window, IComponentConnector
 		Check(_camera.Received > first, "实况帧持续到达");
 		ActivatePage(_demoPage, null);
 		await Wait(() => !_reconcilingCapture && !_cameraBusy);
-		Check(!_camera.HasFrame && _presenter?.Bitmap == null, "照片模式停止采集并清空视频缓冲");
+		Check(_camera.HasFreshFrame && _presenter?.Bitmap != null, "照片模式保持采集与视频缓冲，返回实况无需重连");
 		first = _camera.Received;
-		await Task.Delay(1200);
-		Check(_camera.Received == first, "照片模式不再采集新帧");
+		await Task.Delay(1000);
+		Check(_camera.Received > first, "照片模式仍持续接收新帧");
+		long sessionBeforeReturn = _camera.Session;
 		ReturnLive(this, new RoutedEventArgs());
-		await Wait(() => _camera.HasFreshFrame);
-		Check(_camera.Mode?.Width == native.Width && _camera.Mode?.Height == native.Height, "返回实况恢复原生分辨率");
+		Check(_camera.HasFreshFrame, "返回实况立即可用，无需等待重新连接");
+		await Task.Delay(300);
+		Check(_camera.Session == sessionBeforeReturn && _camera.Mode?.Width == native.Width && _camera.Mode?.Height == native.Height, "返回实况沿用同一采集会话与原生分辨率");
 		WindowState = (WindowState)1;
 		await Wait(() => !_reconcilingCapture && !_cameraBusy);
 		Check(!_camera.HasFrame && _presenter?.Bitmap == null, "最小化停止采集并清空视频缓冲");
@@ -5904,7 +6146,7 @@ public partial class MainWindow : Window, IComponentConnector
 	private void ShowPresets(object sender, RoutedEventArgs e)
 	{
 		RefreshPresetLabel();
-		PresetPopup.PlacementTarget = (FrameworkElement?)(object)(_photoMode ? PhotoProcessPopup : ((DockFlyout)(object)CaptureCard));
+		PresetPopup.PlacementTarget = _photoMode ? (FrameworkElement)(object)PhotoProcessPopup : (FrameworkElement)(object)CaptureCard;
 		UpdateLayout();
 		RepositionFlyouts();
 		UpdateLayout();
@@ -6570,11 +6812,27 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void CancelTimedShutter(bool feedback = false)
 	{
-		CancellationTokenSource countdown = _countdown;
-		if (countdown != null && !countdown.IsCancellationRequested)
+		CancellationTokenSource? countdown = _countdown;
+		if (countdown == null)
 		{
-			countdown.Cancel();
-			RefreshShutterPresentation();
+			return;
+		}
+		try
+		{
+			if (!countdown.IsCancellationRequested)
+			{
+				countdown.Cancel();
+				RefreshShutterPresentation();
+			}
+		}
+		catch (ObjectDisposedException)
+		{
+			// 倒计时任务已经结束并释放了取消源：清掉残留引用，避免关闭窗口等路径重复触发崩溃。
+			if (_countdown == countdown)
+			{
+				_countdown = null;
+				RefreshShutterPresentation();
+			}
 		}
 	}
 
@@ -6748,15 +7006,23 @@ public partial class MainWindow : Window, IComponentConnector
 			mainWindow.RefreshInteraction();
 		};
 		Surface.ShowLivePreview(_livePage);
+		Surface.SetAnnotationDocument(_liveAnnotationDocument);
 		UpdatePageNumber();
 		RefreshInteraction();
 		Loaded += async (object _, RoutedEventArgs _) =>
 		{
-			mainWindow.SetFullScreen(fullScreen: true);
-			mainWindow.ReturnLive(mainWindow, new RoutedEventArgs());
-			if (initializeCamera)
+			try
 			{
-				await mainWindow.InitializeCameraAsync();
+				mainWindow.SetFullScreen(fullScreen: true);
+				mainWindow.ReturnLive(mainWindow, new RoutedEventArgs());
+				if (initializeCamera)
+				{
+					await mainWindow.InitializeCameraAsync();
+				}
+			}
+			catch (Exception error)
+			{
+				CrashJournal.Write("main-loaded", error);
 			}
 		};
 	}
@@ -7167,6 +7433,7 @@ public partial class MainWindow : Window, IComponentConnector
 			Surface.SetImageRotation(PreviewRotation(((BitmapSource)val).PixelWidth, ((BitmapSource)val).PixelHeight));
 			Surface.UpdateLiveFrame((BitmapSource)(object)val);
 		}
+		Surface.SetAnnotationDocument(_liveAnnotationDocument);
 		Album.SetCurrent(null);
 		SetPhotoMode(photo: false);
 		Status.Text = string.Empty;
@@ -7203,6 +7470,7 @@ public partial class MainWindow : Window, IComponentConnector
 		((UIElement)Surface).Visibility = (Visibility)0;
 		if (photo)
 		{
+			CancelTimedShutter();
 			PresetPopup.IsOpen = false;
 			TimerPopup.IsOpen = false;
 		}
@@ -7210,7 +7478,7 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			PhotoProcessPopup.IsOpen = false;
 		}
-		((UIElement)CenterToolbar).Visibility = (Visibility)((!photo) ? 2 : 0);
+		((UIElement)CenterToolbar).Visibility = (Visibility)0;
 		Border returnLivePanel = ReturnLivePanel;
 		ToolButton returnLiveButton = ReturnLiveButton;
 		int num = ((!photo) ? 2 : 0);

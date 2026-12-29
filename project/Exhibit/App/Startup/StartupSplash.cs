@@ -1,138 +1,92 @@
 using System;
 using System.Diagnostics;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Threading;
 using Exhibit.App.Diagnostics;
 using Exhibit.App.Preferences;
 
 namespace Exhibit.App.Startup;
 
+/// <summary>
+/// 启动卡片。始终在主 UI 线程创建和关闭（不再另起 STA 线程）：
+/// WPF 的 ResourceDictionary 不是线程安全的，跨线程同时解析应用级主题资源会随机破坏资源字典，
+/// 这是此前首次启动概率出现 XamlParseException、主窗口无法打开的根因。
+/// </summary>
 internal sealed class StartupSplash : IDisposable
 {
-	private readonly string _themeId;
-
 	private readonly TaskCompletionSource _minimumDisplay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-	private Dispatcher? _dispatcher;
 
 	private Window? _window;
 
-	private int _closing;
+	private bool _disposed;
 
 	internal Task MinimumDisplay => _minimumDisplay.Task;
 
-	private bool IsClosing => Volatile.Read(ref _closing) != 0;
-
-	private StartupSplash(string themeId)
+	private StartupSplash()
 	{
-		_themeId = themeId;
 	}
 
 	internal static StartupSplash Start(string themeId)
 	{
-		StartupSplash startupSplash = new StartupSplash(themeId);
-		Thread thread = new Thread(startupSplash.ShowOnDispatcher);
-		thread.IsBackground = true;
-		thread.Priority = ThreadPriority.BelowNormal;
-		thread.Name = "Wangshu startup card";
-		thread.SetApartmentState(ApartmentState.STA);
-		thread.Start();
-		return startupSplash;
-	}
-
-	private void ShowOnDispatcher()
-	{
-		Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-		Volatile.Write(ref _dispatcher, dispatcher);
+		StartupSplash startupSplash = new StartupSplash();
 		try
 		{
-			if (IsClosing)
-			{
-				return;
-			}
-			StartupCard startupCard = new StartupCard(ThemeManager.StartupBrushes(_themeId));
+			StartupCard startupCard = new StartupCard(ThemeManager.StartupBrushes(themeId));
 			startupCard.SetFrame(0.0);
-			if (IsClosing)
-			{
-				return;
-			}
-			_window = new Window
+			Window window = new Window
 			{
 				Title = "望舒展台 · 启动中",
 				Content = startupCard,
-				SizeToContent = (SizeToContent)3,
-				WindowStartupLocation = (WindowStartupLocation)1,
-				WindowStyle = (WindowStyle)0,
-				ResizeMode = (ResizeMode)0,
+				SizeToContent = SizeToContent.WidthAndHeight,
+				WindowStartupLocation = WindowStartupLocation.CenterScreen,
+				WindowStyle = WindowStyle.None,
+				ResizeMode = ResizeMode.NoResize,
 				AllowsTransparency = true,
-				Background = (Brush)(object)Brushes.Transparent,
+				Background = Brushes.Transparent,
 				ShowInTaskbar = false,
 				ShowActivated = false,
 				IsHitTestVisible = false
 			};
-			_window.Closed += (object? _, EventArgs _) =>
+			window.Closed += (object? _, EventArgs _) =>
 			{
-				_window = null;
-				dispatcher.BeginInvokeShutdown((DispatcherPriority)10);
+				startupSplash._window = null;
 			};
-			if (IsClosing)
+			startupSplash._window = window;
+			window.Show();
+			long showAt = Stopwatch.GetTimestamp();
+			StartupTimingJournal.RecordDuration("启动卡片可见", null, showAt);
+			startupCard.Play(keepLightTurning: true, () =>
 			{
-				return;
-			}
-			_window.Show();
-			if (!IsClosing)
-			{
-				long showAt = Stopwatch.GetTimestamp();
-				StartupTimingJournal.RecordDuration("启动卡片可见", null, showAt);
-				startupCard.Play(keepLightTurning: true, () =>
-				{
-					StartupTimingJournal.Record("启动动画完整播放", showAt);
-					_minimumDisplay.TrySetResult();
-				});
-				Dispatcher.Run();
-			}
+				StartupTimingJournal.Record("启动动画完整播放", showAt);
+				startupSplash._minimumDisplay.TrySetResult();
+			});
 		}
 		catch (Exception error)
 		{
 			CrashJournal.Write("startup-card", error);
+			startupSplash._minimumDisplay.TrySetResult();
 		}
-		finally
-		{
-			_minimumDisplay.TrySetResult();
-			Window? window = _window;
-			if (window != null)
-			{
-				window.Close();
-			}
-			if (!dispatcher.HasShutdownStarted)
-			{
-				dispatcher.InvokeShutdown();
-			}
-		}
+		return startupSplash;
 	}
 
 	public void Dispose()
 	{
-		if (Interlocked.Exchange(ref _closing, 1) != 0)
+		if (_disposed)
 		{
 			return;
 		}
-		Dispatcher dispatcher = Volatile.Read(ref _dispatcher);
-		if (dispatcher == null || dispatcher.HasShutdownStarted)
-		{
-			return;
-		}
-		dispatcher.BeginInvoke((DispatcherPriority)10, (Delegate)(Action)(() =>
+		_disposed = true;
+		_minimumDisplay.TrySetResult();
+		try
 		{
 			Window? window = _window;
-			if (window != null)
-			{
-				window.Close();
-			}
-			dispatcher.BeginInvokeShutdown((DispatcherPriority)10);
-		}));
+			_window = null;
+			window?.Close();
+		}
+		catch (Exception error)
+		{
+			CrashJournal.Write("startup-card-close", error);
+		}
 	}
 }

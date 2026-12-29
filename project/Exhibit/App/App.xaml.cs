@@ -11,11 +11,13 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Exhibit.App.Annotations;
 using Exhibit.App.Audio;
 using Exhibit.App.Capture;
 using Exhibit.App.Diagnostics;
 using Exhibit.App.Preferences;
 using Exhibit.App.Startup;
+using Exhibit.App.Update;
 
 namespace Exhibit.App;
 
@@ -45,14 +47,185 @@ public partial class App : Application
 	protected override async void OnStartup(StartupEventArgs e)
 	{
 		_003C_003En__0(e);
+		if (e.Args == null || e.Args.Length == 0)
+		{
+			_ = CameraService.PrewarmAsync();
+		}
 		ThemeManager.Apply(PresentationSettings.Current.Theme);
 		if (e.Args.Length == 0)
 		{
+			BeginStartupCard();
 			StartupTimingJournal.Record("程序初始化", StartupTimingJournal.ManagedEntry, "运行环境、WPF 应用资源及主题已准备");
 			await ShowMainWindowWithStartupCardAsync();
 			return;
 		}
 		string[] args = e.Args;
+		if (args != null && args.Length >= 2 && args[0] == "--apply-update")
+		{
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				UpdateProgressWindow updateWindow = new UpdateProgressWindow(args);
+				updateWindow.Closed += (object? _, EventArgs _) => Shutdown();
+				updateWindow.Show();
+			}
+			catch (Exception updateApplyError)
+			{
+				CrashJournal.Write("update-apply", updateApplyError);
+				Environment.ExitCode = 1;
+				Shutdown();
+			}
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--update-checks")
+		{
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				Environment.ExitCode = await UpdateChecks.RunAsync(args[1]);
+			}
+			catch
+			{
+				Environment.ExitCode = 1;
+			}
+			Shutdown();
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--update-live-check")
+		{
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				Environment.ExitCode = await UpdateChecks.RunLiveAsync(args[1]);
+			}
+			catch
+			{
+				Environment.ExitCode = 1;
+			}
+			Shutdown();
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--update-flow-test")
+		{
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				Environment.ExitCode = await UpdateChecks.RunFlowAsync(args[1]);
+			}
+			catch
+			{
+				Environment.ExitCode = 1;
+			}
+			Shutdown();
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--update-ui-path")
+		{
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				Environment.ExitCode = await UpdateChecks.RunUiPathAsync(args[1]);
+			}
+			catch
+			{
+				Environment.ExitCode = 1;
+			}
+			Shutdown();
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--palm-calibration-smoke")
+		{
+			string smokeReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				PalmCalibrationWindow smokeWindow = new PalmCalibrationWindow();
+				smokeWindow.Show();
+				await Task.Delay(900);
+				await Dispatcher.InvokeAsync((Action)(() =>
+				{
+				}), (DispatcherPriority)2);
+				smokeWindow.Close();
+				File.WriteAllText(smokeReport, "ok");
+			}
+			catch (Exception smokeError)
+			{
+				File.WriteAllText(smokeReport, smokeError.ToString());
+				Environment.ExitCode = 1;
+			}
+			finally
+			{
+				Shutdown();
+			}
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--palm-calibration-path")
+		{
+			// 端到端检查：打开设置 → 批注分组 → 点击「开始手掌校准…」→ 弹窗出现并关闭。
+			string pathReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			try
+			{
+				SettingsWindow settingsWindow = new SettingsWindow();
+				settingsWindow.Show();
+				await Dispatcher.InvokeAsync((Action)(() =>
+				{
+				}), DispatcherPriority.ApplicationIdle);
+				settingsWindow.PrepareGroupReview(6);
+				settingsWindow.UpdateLayout();
+				bool opened = false;
+				bool closed = false;
+				int ticks = 0;
+				DispatcherTimer probeTimer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+				{
+					Interval = TimeSpan.FromMilliseconds(120L)
+				};
+				probeTimer.Tick += (object? _, EventArgs _) =>
+				{
+					ticks++;
+					PalmCalibrationWindow? dialog = null;
+					foreach (Window item in Windows)
+					{
+						if (item is PalmCalibrationWindow palmDialog)
+						{
+							dialog = palmDialog;
+						}
+					}
+					if (dialog != null)
+					{
+						opened = true;
+						if (ticks > 4)
+						{
+							dialog.Close();
+							closed = true;
+							probeTimer.Stop();
+						}
+					}
+					else if (ticks > 40)
+					{
+						probeTimer.Stop();
+					}
+				};
+				probeTimer.Start();
+				settingsWindow.PalmCalibrationButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+				await Task.Delay(700);
+				await Dispatcher.InvokeAsync((Action)(() =>
+				{
+				}), DispatcherPriority.ApplicationIdle);
+				settingsWindow.Close();
+				File.WriteAllText(pathReport, (opened && closed) ? "ok" : $"opened={opened} closed={closed}");
+			}
+			catch (Exception pathError)
+			{
+				File.WriteAllText(pathReport, pathError.ToString());
+				Environment.ExitCode = 1;
+			}
+			finally
+			{
+				Shutdown();
+			}
+			return;
+		}
 		if (args != null && args.Length == 1 && args[0] == "--startup-card-review")
 		{
 			StartupCardReview.Show();
@@ -252,10 +425,10 @@ public partial class App : Application
 				num = 4;
 				break;
 			case "--render-assistant-settings":
-				num = 5;
+				num = 6;
 				break;
 			case "--render-about-settings":
-				num = 6;
+				num = 7;
 				break;
 			default:
 				num = 0;
@@ -731,6 +904,40 @@ public partial class App : Application
 
 	private async Task ShowMainWindowWithStartupCardAsync()
 	{
+		try
+		{
+			await ShowMainWindowWithStartupCardCoreAsync();
+		}
+		catch (Exception error)
+		{
+			CrashJournal.Write("startup-window", error);
+			// 兜底：任何启动卡片/云母/全屏切换异常都不能让进程停在无窗口状态。
+			try
+			{
+				MainWindow cameraWindow = MainWindow as MainWindow;
+				if (cameraWindow == null)
+				{
+					cameraWindow = new MainWindow(initializeCamera: false);
+					MainWindow = (Window)(object)cameraWindow;
+				}
+				StartupWindowTransition.Reveal((Window)(object)cameraWindow);
+				if (!((UIElement)cameraWindow).IsVisible)
+				{
+					cameraWindow.Show();
+				}
+				await cameraWindow.InitializeCameraAsync();
+			}
+			catch (Exception error2)
+			{
+				CrashJournal.Write("startup-fallback", error2);
+			}
+		}
+	}
+
+	private async Task ShowMainWindowWithStartupCardCoreAsync()
+	{
+		// 先让启动卡片完成首帧绘制，再同步构建主窗口（约数百毫秒），动画按真实耗时追赶。
+		await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
 		MainWindow cameraWindow = null;
 		try
 		{

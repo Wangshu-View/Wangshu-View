@@ -43,6 +43,8 @@ internal sealed class AnnotationDocument
 
 	public bool CanRedo => _redo.Count > 0;
 
+	public bool HasStrokes => ((Collection<Stroke>)(object)Strokes).Count > 0;
+
 	public bool IsErasing => _eraseBefore != null;
 
 	public long Revision { get; private set; }
@@ -173,6 +175,22 @@ internal sealed class AnnotationDocument
 				Apply(edit, undo: true);
 			}
 		}
+	}
+
+	/// <summary>清空当前页全部笔迹，整体作为一次可撤销的编辑写入历史。</summary>
+	public bool ClearAll()
+	{
+		if (_eraseBefore != null || ((Collection<Stroke>)(object)Strokes).Count == 0)
+		{
+			return false;
+		}
+		IndexedStroke[] array = ((IEnumerable)Strokes).Cast<CachedInkStroke>().Select((CachedInkStroke s, int index) => new IndexedStroke(index, s)).ToArray();
+		foreach (IndexedStroke item in array)
+		{
+			Remove(item.Stroke);
+		}
+		Commit(new InkEdit(array, Array.Empty<IndexedStroke>()));
+		return true;
 	}
 
 	public void Undo()

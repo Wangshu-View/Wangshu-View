@@ -160,6 +160,14 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private readonly SpeedEraserDynamics _eraserDynamics = new SpeedEraserDynamics();
 
+	private readonly HashSet<int> _palmSuppressed = new HashSet<int>();
+
+	private int? _palmTouch;
+
+	private Point _palmLastScreen;
+
+	private double _palmRadius = 60.0;
+
 	private bool _inkAnimationAttached;
 
 	private bool _inkGesture;
@@ -379,6 +387,23 @@ public sealed class ZoomCanvas : FrameworkElement
 		CancelAnnotationInput();
 		_page.FitView();
 		Changed();
+	}
+
+	internal bool ClearAnnotationStrokes()
+	{
+		if (_annotationDocument == null)
+		{
+			return false;
+		}
+		CancelAnnotationInput();
+		return _annotationDocument.ClearAll();
+	}
+
+	internal bool HasAnnotationStrokes => _annotationDocument?.HasStrokes ?? false;
+
+	internal void Recenter()
+	{
+		Fit();
 	}
 
 	public void ActualSize()
@@ -622,6 +647,15 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnLostTouchCapture(TouchEventArgs e)
 	{
+		if (_palmSuppressed.Remove(e.TouchDevice.Id))
+		{
+			return;
+		}
+		if (_palmTouch == e.TouchDevice.Id)
+		{
+			EndPalmErase(commit: true);
+			return;
+		}
 		if (_inkGesture && _inkTouches.Remove(e.TouchDevice.Id))
 		{
 			_inkTouchOrigins.Remove(e.TouchDevice.Id);
@@ -1162,6 +1196,38 @@ public sealed class ZoomCanvas : FrameworkElement
 		}
 	}
 
+	private static bool IsPalmContact(TouchPoint point)
+	{
+		PalmEraserPreference current = PalmEraserSettings.Current;
+		if (!current.Enabled)
+		{
+			return false;
+		}
+		Size size = point.Size;
+		double contact = Math.Max(size.Width, size.Height);
+		return contact > 0.0 && contact >= current.TriggerThresholdDip;
+	}
+
+	private void EndPalmErase(bool commit)
+	{
+		if (!_palmTouch.HasValue)
+		{
+			return;
+		}
+		_palmTouch = null;
+		_annotationDocument?.EndErase(commit);
+		DrawingContext val = _eraserCursor.RenderOpen();
+		try
+		{
+		}
+		finally
+		{
+			((IDisposable)val)?.Dispose();
+		}
+		_eraserRadius = _eraserDynamics.Radius;
+		AnnotationStateChanged?.Invoke();
+	}
+
 	internal void CancelAnnotationInput()
 	{
 		StopNavigation();
@@ -1170,7 +1236,7 @@ public sealed class ZoomCanvas : FrameworkElement
 			return;
 		}
 		PointerSource? inkSource = _inkSource;
-		if (!inkSource.HasValue && _inkBuilder == null && _inkTouches.Count == 0 && _capturedPen == null)
+		if (!inkSource.HasValue && _inkBuilder == null && _inkTouches.Count == 0 && _capturedPen == null && !_palmTouch.HasValue && _palmSuppressed.Count == 0)
 		{
 			AnnotationDocument? annotationDocument = _annotationDocument;
 			if (annotationDocument == null || !annotationDocument.IsErasing)
@@ -1182,6 +1248,8 @@ public sealed class ZoomCanvas : FrameworkElement
 		try
 		{
 			EndInk(commit: false);
+			EndPalmErase(commit: false);
+			_palmSuppressed.Clear();
 			_inkTouches.Clear();
 			_inkTouchOrigins.Clear();
 			_primaryInkTouch = null;
@@ -1323,7 +1391,34 @@ public sealed class ZoomCanvas : FrameworkElement
 			((RoutedEventArgs)e).Handled = true;
 			return true;
 		}
-		Point position = e.GetTouchPoint((IInputElement)(object)this).Position;
+		TouchPoint touchPoint = e.GetTouchPoint((IInputElement)(object)this);
+		Point position = touchPoint.Position;
+		bool palm = IsPalmContact(touchPoint);
+		if (palm && !_palmTouch.HasValue && !_inkGesture && !_inkSource.HasValue && _inkBuilder == null)
+		{
+			if (e.TouchDevice.Capture((IInputElement)(object)this))
+			{
+				_palmTouch = e.TouchDevice.Id;
+				_palmLastScreen = position;
+				_palmRadius = Math.Max(8.0, PalmEraserSettings.Current.DefaultSizeDip / 2.0);
+				_eraserRadius = _palmRadius;
+				_annotationDocument?.BeginErase();
+				_annotationDocument?.Erase(InkPoint(position), InkPoint(position), _palmRadius / View.Scale);
+				DrawEraser(position);
+				AnnotationStateChanged?.Invoke();
+			}
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
+		if (palm || _palmTouch.HasValue)
+		{
+			if (e.TouchDevice.Capture((IInputElement)(object)this))
+			{
+				_palmSuppressed.Add(e.TouchDevice.Id);
+			}
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (_inkGesture)
 		{
 			FlushNavigation();
@@ -1359,6 +1454,21 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkTouchMove(TouchEventArgs e)
 	{
+		if (_palmSuppressed.Contains(e.TouchDevice.Id))
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
+		if (_palmTouch == e.TouchDevice.Id)
+		{
+			Point palmPoint = e.GetTouchPoint((IInputElement)(object)this).Position;
+			_annotationDocument?.Erase(InkPoint(_palmLastScreen), InkPoint(palmPoint), _palmRadius / View.Scale);
+			_palmLastScreen = palmPoint;
+			_eraserRadius = _palmRadius;
+			DrawEraser(palmPoint);
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (!_inkTouches.TryGetValue(e.TouchDevice.Id, out var value))
 		{
 			return false;
@@ -1445,6 +1555,21 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkTouchUp(TouchEventArgs e)
 	{
+		if (_palmSuppressed.Remove(e.TouchDevice.Id))
+		{
+			e.TouchDevice.Capture((IInputElement)null);
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
+		if (_palmTouch == e.TouchDevice.Id)
+		{
+			Point palmPoint = e.GetTouchPoint((IInputElement)(object)this).Position;
+			_annotationDocument?.Erase(InkPoint(_palmLastScreen), InkPoint(palmPoint), _palmRadius / View.Scale);
+			EndPalmErase(commit: true);
+			e.TouchDevice.Capture((IInputElement)null);
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (!_inkTouches.ContainsKey(e.TouchDevice.Id))
 		{
 			return false;
@@ -1544,7 +1669,7 @@ public sealed class ZoomCanvas : FrameworkElement
 	protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
 	{
 		CancelAnnotationInput();
-		OnDpiChanged(oldDpi, newDpi);
+		base.OnDpiChanged(oldDpi, newDpi);
 	}
 
 	private static float? PenPressure(StylusEventArgs e, StylusPoint point)
