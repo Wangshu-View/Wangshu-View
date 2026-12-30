@@ -343,6 +343,28 @@ internal static class UpdateChecks
 			await UpdateService.DownloadAsync(check.Asset!, downloadPath, downloadProgress, CancellationToken.None);
 			Check(File.ReadAllBytes(downloadPath).SequenceEqual(zipBytes), "下载的更新包内容完整", passed);
 			Check(downloadProgress.Values.Count > 0 && downloadProgress.Values[^1].Fraction == 1.0 && downloadProgress.Values[^1].Received == zipBytes.Length, "下载过程报告进度", passed);
+			IReadOnlyList<UpdateService.DownloadSource> githubSources = UpdateService.BuildDownloadSources(new Uri("https://github.com/Wangshu-View/Wangshu-View/releases/download/v9.9.9/Wangshu-View-9.9.9-win-x64.zip"));
+			Check(githubSources.Count >= 4 && githubSources.Any((UpdateService.DownloadSource d) => d.IsMirror && d.Uri.Host == "ghfast.top" && d.Uri.AbsoluteUri.EndsWith("https://github.com/Wangshu-View/Wangshu-View/releases/download/v9.9.9/Wangshu-View-9.9.9-win-x64.zip", StringComparison.Ordinal)) && githubSources.Any((UpdateService.DownloadSource d) => !d.IsMirror && d.Uri.Host == "github.com"), "GitHub 资产生成多个加速镜像候选并保留直连兜底", passed);
+			IReadOnlyList<UpdateService.DownloadSource> localSources = UpdateService.BuildDownloadSources(new Uri($"http://127.0.0.1:{port}/update.zip"));
+			Check(localSources.Count == 1 && !localSources[0].IsMirror, "非 GitHub 地址不套用镜像", passed);
+			try
+			{
+				// 仅坏镜像：测速失败自动回退直连
+				UpdateService.MirrorPrefixesOverride = new string[1] { $"http://127.0.0.1:{port}/badmirror/" };
+				string fallbackPath = Path.Combine(work, "downloaded-fallback.zip");
+				await UpdateService.DownloadAsync(check.Asset!, fallbackPath, null, CancellationToken.None);
+				Check(File.ReadAllBytes(fallbackPath).SequenceEqual(zipBytes) && UpdateService.ActiveSourceName == "127.0.0.1", "坏镜像自动回退直连并成功下载", passed);
+				// 坏镜像 + 好镜像：自动挑选可用的加速镜像
+				UpdateService.MirrorPrefixesOverride = new string[2] { $"http://127.0.0.1:{port}/badmirror/", $"http://127.0.0.1:{port}/mirror/" };
+				string mirrorPath = Path.Combine(work, "downloaded-mirror.zip");
+				CollectProgress<DownloadProgress> mirrorProgress = new CollectProgress<DownloadProgress>();
+				await UpdateService.DownloadAsync(check.Asset!, mirrorPath, mirrorProgress, CancellationToken.None);
+				Check(File.ReadAllBytes(mirrorPath).SequenceEqual(zipBytes) && UpdateService.ActiveSourceName == "127.0.0.1" && mirrorProgress.Values.Count > 0 && mirrorProgress.Values[^1].Fraction == 1.0, "可用加速镜像优先于直连且进度正常", passed);
+			}
+			finally
+			{
+				UpdateService.MirrorPrefixesOverride = null;
+			}
 
 			string stagedRoot = await UpdateInstaller.StageAsync(downloadPath, Path.Combine(work, "job2"), null, CancellationToken.None);
 			string appDir = Path.Combine(work, "http-app");
@@ -420,7 +442,7 @@ internal static class UpdateChecks
 							body = Encoding.UTF8.GetBytes(apiJson);
 							contentType = "application/json; charset=utf-8";
 						}
-						else if (path.StartsWith("/update.zip", StringComparison.Ordinal))
+						else if (path.StartsWith("/update.zip", StringComparison.Ordinal) || (path.StartsWith("/mirror/", StringComparison.Ordinal) && path.Contains("update.zip", StringComparison.Ordinal)))
 						{
 							body = zipBytes;
 							contentType = "application/zip";

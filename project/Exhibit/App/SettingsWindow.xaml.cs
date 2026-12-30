@@ -897,13 +897,15 @@ public partial class SettingsWindow : Window, IComponentConnector
 				double num = (p.Fraction ?? 0.0) * 100.0;
 				UpdateProgressBar.Value = num;
 				UpdatePercent.Text = $"{num:0}%";
+				string active = UpdateService.ActiveSourceName;
+				string via = (string.IsNullOrEmpty(active) || active == "GitHub 直连") ? "GitHub 直连" : $"加速源 {active}";
 				if (p.Total.HasValue)
 				{
-					UpdatePhase.Text = $"正在下载更新 · {FormatBytes(p.Received)} / {FormatBytes(p.Total.Value)}";
+					UpdatePhase.Text = $"正在下载更新 · {FormatBytes(p.Received)} / {FormatBytes(p.Total.Value)} · {via}";
 				}
 				else
 				{
-					UpdatePhase.Text = $"正在下载更新 · 已下载 {FormatBytes(p.Received)}";
+					UpdatePhase.Text = $"正在下载更新 · 已下载 {FormatBytes(p.Received)} · {via}";
 				}
 			});
 			await UpdateService.DownloadAsync(asset, zipPath, downloadProgress, cancellationToken);
