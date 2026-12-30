@@ -381,6 +381,7 @@ public partial class App : Application
 			switch (e.Args[0])
 			{
 			case "--render-about-settings":
+			case "--render-welcome-settings":
 			case "--render-album-settings":
 			case "--render-camera-settings":
 			case "--render-docres-settings":
@@ -430,11 +431,18 @@ public partial class App : Application
 			case "--render-about-settings":
 				num = 7;
 				break;
+			case "--render-welcome-settings":
+				num = -1;
+				break;
 			default:
 				num = 0;
 				break;
 			}
 			settingsWindow3.PrepareGroupReview(num);
+			if (e.Args[0] == "--render-welcome-settings")
+			{
+				settingsWindow2.PrepareWelcomeReview();
+			}
 			if (e.Args[0] == "--render-docres-settings")
 			{
 				settingsWindow2.ScanningSection.PreparePaperLightReview();
@@ -478,6 +486,8 @@ public partial class App : Application
 		case "--annotation-review":
 		case "--interaction-stress":
 		case "--ui-checks":
+		case "--v018-checks":
+		case "--ink-bench":
 		case "--capture-workflow-checks":
 		case "--docres-ui-checks":
 		case "--scan-isolation-ui-checks":
@@ -857,6 +867,38 @@ public partial class App : Application
 			{
 				((Window)window).Close();
 			}
+		}
+		if (args != null && args.Length == 2 && args[0] == "--ink-bench")
+		{
+			try
+			{
+				await window.RunInkBenchAsync(args[1]);
+			}
+			catch
+			{
+				Environment.ExitCode = 1;
+			}
+			finally
+			{
+				((Window)window).Close();
+			}
+			return;
+		}
+		if (args != null && args.Length == 3 && args[0] == "--v018-checks")
+		{
+			try
+			{
+				await window.CheckV018Async(args[1], args[2]);
+			}
+			catch
+			{
+				Environment.ExitCode = 1;
+			}
+			finally
+			{
+				((Window)window).Close();
+			}
+			return;
 		}
 		args = e.Args;
 		if (args != null && args.Length == 3 && args[0] == "--scan-ui-probe")

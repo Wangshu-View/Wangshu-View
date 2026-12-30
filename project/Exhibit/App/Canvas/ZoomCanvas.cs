@@ -6,12 +6,14 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Ink;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Exhibit.App.Annotations;
 using Exhibit.App.Preferences;
 using Exhibit.Core;
@@ -123,10 +125,18 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private PanSpeed _speed;
 
-	private readonly InkPresenter _inkPresenter = new InkPresenter
-	{
-		IsHitTestVisible = false
-	};
+	// 重构后的墨迹层（参考 Draw3 的 L2/L0 分层）：已提交笔迹全部烘焙进与视口同分辨率的位图，
+	// 新增只做脏矩形 patch 合成、擦除/撤销只重烘焙脏区；实时笔迹仍由 _liveInk 矢量层承担。
+	// 墨迹层：优先 GPU（原生 D3D9Ex 渲染 + D3DImage），不可用时回退纯托管位图层。
+	private readonly InkLayerBase _inkLayer;
+
+	private DispatcherTimer? _inkViewTimer;
+
+	private bool _inkFlushScheduled;
+
+	private StrokeCollection? _boundStrokes;
+
+	private long _inkVisualChanges;
 
 	private readonly DrawingVisual _liveInk = new DrawingVisual();
 
@@ -155,6 +165,8 @@ public sealed class ZoomCanvas : FrameworkElement
 	private Point _lastInkScreen;
 
 	private double _lastInkTime;
+
+	private Matrix _lastInkNotifyView = Matrix.Identity;
 
 	private double _eraserRadius = 24.0;
 
@@ -207,6 +219,12 @@ public sealed class ZoomCanvas : FrameworkElement
 	protected override int VisualChildrenCount => 4;
 
 	public long RenderPasses { get; private set; }
+
+	internal int InkVisualCount => ((_annotationDocument == null) ? 0 : ((Collection<Stroke>)(object)_annotationDocument.Strokes).Count);
+
+	internal long InkVisualChanges => _inkVisualChanges;
+
+	internal InkLayerBase InkLayer => _inkLayer;
 
 	public double PhysicalZoom
 	{
@@ -284,7 +302,7 @@ public sealed class ZoomCanvas : FrameworkElement
 		return index switch
 		{
 			0 => (Visual)(object)_scene, 
-			1 => (Visual)(object)_inkPresenter, 
+			1 => (Visual)(object)_inkLayer.Visual, 
 			2 => (Visual)(object)_liveInk, 
 			3 => (Visual)(object)_eraserCursor, 
 			_ => throw new ArgumentOutOfRangeException("index"), 
@@ -309,6 +327,7 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	public ZoomCanvas()
 	{
+		_inkLayer = InkGpuLayer.TryCreate() ?? (InkLayerBase)new InkBitmapLayer();
 		AddVisualChild((Visual)(object)_scene);
 		((ContainerVisual)_scene).Transform = (Transform)(object)_viewTransform;
 		InitializeInkVisuals();
@@ -325,6 +344,7 @@ public sealed class ZoomCanvas : FrameworkElement
 		};
 		Loaded += (object _, RoutedEventArgs _) =>
 		{
+			_inkLayer.Warmup();
 			_page.ResizeView(ActualWidth, ActualHeight);
 			Changed();
 		};
@@ -428,10 +448,85 @@ public sealed class ZoomCanvas : FrameworkElement
 	{
 		_page.ConstrainView();
 		_viewTransform.Matrix = new Matrix(View.Scale, 0.0, 0.0, View.Scale, View.Offset.X, View.Offset.Y);
+		NotifyInkLayerView();
 		if (_sceneDirty)
 		{
 			InvalidateVisual();
 		}
+	}
+
+	private void NotifyInkLayerView()
+	{
+		Matrix view = _viewTransform.Matrix;
+		bool matrixChanged = view != _lastInkNotifyView;
+		_lastInkNotifyView = view;
+		DpiScale dpi = VisualTreeHelper.GetDpi((Visual)(object)this);
+		_inkLayer.NotifyView(view, ActualWidth, ActualHeight, dpi.DpiScaleX, dpi.DpiScaleY);
+		if (matrixChanged && _inkLayer.HasStrokesForView)
+		{
+			if (!_inkLayer.RequiresViewBake)
+			{
+				// GPU 层：视图矩阵已在 VS 中生效，只需按新矩阵重绘一次（代价极小）。
+				ScheduleInkFlush();
+			}
+			else
+			{
+				// CPU 位图层：缩放/平移期间只变换已有位图（即时、不重烘焙），停手后再按新视图重烘焙。
+				DispatcherTimer timer = _inkViewTimer;
+				if (timer == null)
+				{
+					timer = new DispatcherTimer((DispatcherPriority)5, Dispatcher)
+					{
+						Interval = TimeSpan.FromMilliseconds(160L)
+					};
+					timer.Tick += InkViewTimerTick;
+					_inkViewTimer = timer;
+				}
+				timer.Stop();
+				timer.Start();
+			}
+		}
+	}
+
+	private void SyncInkGpuLive()
+	{
+		if (_inkLayer is InkGpuLayer gpu)
+		{
+			gpu.SetLiveFromBuilder(_inkBuilder);
+		}
+	}
+
+	private void ClearInkGpuLive()
+	{
+		if (_inkLayer is InkGpuLayer gpu)
+		{
+			gpu.ClearLive();
+		}
+	}
+
+	private void InkViewTimerTick(object? sender, EventArgs e)
+	{
+		_inkViewTimer?.Stop();
+		FlushInkLayer();
+	}
+
+	private void ScheduleInkFlush()
+	{
+		if (_inkFlushScheduled)
+		{
+			return;
+		}
+		_inkFlushScheduled = true;
+		Dispatcher.BeginInvoke((DispatcherPriority)7, (Delegate)(Action)(() =>
+		{
+			_inkFlushScheduled = false;
+			FlushInkLayer();
+		}));
+	}
+
+	private void FlushInkLayer()
+	{
+		_inkLayer.Flush();
 	}
 
 	protected override void OnRender(DrawingContext dc)
@@ -879,10 +974,9 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private void InitializeInkVisuals()
 	{
-		AddVisualChild((Visual)(object)_inkPresenter);
+		AddVisualChild((Visual)(object)_inkLayer.Visual);
 		AddVisualChild((Visual)(object)_liveInk);
 		AddVisualChild((Visual)(object)_eraserCursor);
-		((UIElement)_inkPresenter).RenderTransform = (Transform)(object)_viewTransform;
 		((ContainerVisual)_liveInk).Transform = (Transform)(object)_viewTransform;
 		UpdateInkClip();
 		Unloaded += (object _, RoutedEventArgs _) =>
@@ -902,20 +996,17 @@ public sealed class ZoomCanvas : FrameworkElement
 	{
 		RectangleGeometry val = new RectangleGeometry(new Rect(0.0, 0.0, _page.Width, _page.Height));
 		((Freezable)val).Freeze();
-		((UIElement)_inkPresenter).Clip = (Geometry)(object)val;
 		((ContainerVisual)_liveInk).Clip = (Geometry)(object)val;
-		InvalidateMeasure();
+		_inkLayer.SetPageClip(new Rect(0.0, 0.0, _page.Width, _page.Height));
 	}
 
 	protected override Size MeasureOverride(Size availableSize)
 	{
-		((UIElement)_inkPresenter).Measure(new Size(_page.Width, _page.Height));
 		return new Size(double.IsFinite(availableSize.Width) ? availableSize.Width : 0.0, double.IsFinite(availableSize.Height) ? availableSize.Height : 0.0);
 	}
 
 	protected override Size ArrangeOverride(Size finalSize)
 	{
-		((UIElement)_inkPresenter).Arrange(new Rect(0.0, 0.0, _page.Width, _page.Height));
 		return finalSize;
 	}
 
@@ -933,13 +1024,21 @@ public sealed class ZoomCanvas : FrameworkElement
 		if (_annotationDocument != null)
 		{
 			_annotationDocument.Changed -= InkDocumentChanged;
+			if (_boundStrokes != null)
+			{
+				_boundStrokes.StrokesChanged -= InkStrokesChanged;
+			}
 		}
 		_annotationDocument = document;
-		_inkPresenter.Strokes = document?.Strokes ?? new StrokeCollection();
+		_boundStrokes = document?.Strokes;
+		_inkLayer.Attach(_boundStrokes, new Rect(0.0, 0.0, _page.Width, _page.Height));
 		if (document != null)
 		{
 			document.Changed += InkDocumentChanged;
+			_boundStrokes!.StrokesChanged += InkStrokesChanged;
 		}
+		// 切换文档时整层烘焙一次（同步，保证绑定后立即可见）。
+		_inkLayer.Flush();
 		RefreshInkCursor();
 		AnnotationStateChanged?.Invoke();
 	}
@@ -947,6 +1046,50 @@ public sealed class ZoomCanvas : FrameworkElement
 	private void InkDocumentChanged()
 	{
 		AnnotationStateChanged?.Invoke();
+	}
+
+	private void InkStrokesChanged(object? sender, StrokeCollectionChangedEventArgs e)
+	{
+		bool onlyAdds = e.Removed.Count == 0;
+		if (onlyAdds)
+		{
+			foreach (Stroke item in e.Added)
+			{
+				if (item is CachedInkStroke stroke)
+				{
+					_inkVisualChanges++;
+					_inkLayer.NotifyAdded(stroke);
+				}
+			}
+			if (e.Added.Count > 0)
+			{
+				ScheduleInkFlush();
+			}
+			return;
+		}
+		// 擦除 / 撤销 / 重做 / 清空：按受影响笔迹的包围盒做区域重烘焙（脏矩形）。
+		Rect dirty = Rect.Empty;
+		foreach (Stroke item2 in e.Removed)
+		{
+			if (item2 is CachedInkStroke stroke2)
+			{
+				_inkVisualChanges++;
+				dirty.Union(stroke2.InkBounds);
+			}
+		}
+		foreach (Stroke item3 in e.Added)
+		{
+			if (item3 is CachedInkStroke stroke3)
+			{
+				_inkVisualChanges++;
+				dirty.Union(stroke3.InkBounds);
+			}
+		}
+		if (!dirty.IsEmpty)
+		{
+			_inkLayer.NotifyDirty(dirty);
+			ScheduleInkFlush();
+		}
 	}
 
 	internal void SelectAnnotationTool(AnnotationTool tool, BrushSettings? settings = null)
@@ -1017,7 +1160,10 @@ public sealed class ZoomCanvas : FrameworkElement
 			DrawingContext val = _liveInk.RenderOpen();
 			try
 			{
-				val.DrawDrawing((Drawing)(object)_inkBuilder.Drawing);
+				if (!_inkLayer.IsGpuBacked)
+				{
+					val.DrawDrawing((Drawing)(object)_inkBuilder.Drawing);
+				}
 			}
 			finally
 			{
@@ -1041,6 +1187,55 @@ public sealed class ZoomCanvas : FrameworkElement
 		AnnotationStateChanged?.Invoke();
 	}
 
+	private void AppendInkBatch(List<InkSample> samples)
+	{
+		if (samples.Count == 0)
+		{
+			return;
+		}
+		PointerSource? inkSource = _inkSource;
+		if (!inkSource.HasValue)
+		{
+			return;
+		}
+		InkSample lastSample = samples[samples.Count - 1];
+		if (_inkPanning)
+		{
+			View.Pan(new PointD(lastSample.ScreenPosition.X - _lastInkScreen.X, lastSample.ScreenPosition.Y - _lastInkScreen.Y));
+			Changed();
+			_lastInkScreen = lastSample.ScreenPosition;
+			_lastInkTime = lastSample.TimeMs;
+			return;
+		}
+		if (_inkBuilder != null)
+		{
+			// 同一输入事件里的中间点合并成一次提交：只在末尾重建一次实时尾段几何，避免中间点逐个触发 DrawTail。
+			_inkBuilder.Append(CollectionsMarshal.AsSpan(samples));
+			StartInkAnimation();
+			SyncInkGpuLive();
+			_lastInkScreen = lastSample.ScreenPosition;
+			_lastInkTime = lastSample.TimeMs;
+			return;
+		}
+		if (Tool == AnnotationTool.Eraser)
+		{
+			for (int i = 0; i < samples.Count; i++)
+			{
+				InkSample sample = samples[i];
+				double eraserRadius = _eraserRadius;
+				_eraserDynamics.Observe(sample.ScreenPosition, sample.TimeMs);
+				_eraserRadius = _eraserDynamics.Advance(sample.TimeMs);
+				_annotationDocument?.Erase(InkPoint(_lastInkScreen), InkPoint(sample.ScreenPosition), Math.Max(eraserRadius, _eraserRadius) / View.Scale);
+				DrawEraser(sample.ScreenPosition);
+				_lastInkScreen = sample.ScreenPosition;
+				_lastInkTime = sample.TimeMs;
+			}
+			StartInkAnimation();
+		}
+		_lastInkScreen = lastSample.ScreenPosition;
+		_lastInkTime = lastSample.TimeMs;
+	}
+
 	private void AppendInk(Point screen, float? pressure, double time)
 	{
 		PointerSource? inkSource = _inkSource;
@@ -1056,6 +1251,7 @@ public sealed class ZoomCanvas : FrameworkElement
 				InkSample inkSample = new InkSample(InkPoint(screen), screen, time, pressure);
 				_inkBuilder.Append(new InkSample[] { inkSample });
 				StartInkAnimation();
+				SyncInkGpuLive();
 			}
 			else if (Tool == AnnotationTool.Eraser)
 			{
@@ -1095,6 +1291,7 @@ public sealed class ZoomCanvas : FrameworkElement
 			inkBuilder?.Dispose();
 		}
 		_annotationDocument?.EndErase(commit);
+		ClearInkGpuLive();
 		DrawingContext val = _liveInk.RenderOpen();
 		try
 		{
@@ -1152,7 +1349,10 @@ public sealed class ZoomCanvas : FrameworkElement
 		double inkTime = InkTime;
 		if (_inkBuilder != null)
 		{
-			_inkBuilder.Advance(inkTime);
+			if (_inkBuilder.Advance(inkTime))
+			{
+				SyncInkGpuLive();
+			}
 			if (!_inkBuilder.NeedsAnimation)
 			{
 				StopInkAnimation();
@@ -1521,11 +1721,16 @@ public sealed class ZoomCanvas : FrameworkElement
 			TouchPointCollection intermediateTouchPoints = e.GetIntermediateTouchPoints((IInputElement)(object)this);
 			double inkTime = InkTime;
 			double lastInkTime = _lastInkTime;
-			for (int i = 0; i < ((Collection<TouchPoint>)(object)intermediateTouchPoints).Count; i++)
+			int intermediateCount = ((Collection<TouchPoint>)(object)intermediateTouchPoints).Count;
+			List<InkSample> batch = new List<InkSample>(intermediateCount + 1);
+			for (int i = 0; i < intermediateCount; i++)
 			{
-				AppendInk(((Collection<TouchPoint>)(object)intermediateTouchPoints)[i].Position, null, lastInkTime + (inkTime - lastInkTime) * (double)(i + 1) / (double)((Collection<TouchPoint>)(object)intermediateTouchPoints).Count);
+				Point intermediate = ((Collection<TouchPoint>)(object)intermediateTouchPoints)[i].Position;
+				double time = ((intermediateCount > 0) ? (lastInkTime + (inkTime - lastInkTime) * (double)(i + 1) / (double)intermediateCount) : inkTime);
+				batch.Add(new InkSample(InkPoint(intermediate), intermediate, time, null));
 			}
-			AppendInk(position, null, inkTime);
+			batch.Add(new InkSample(InkPoint(position), position, inkTime, null));
+			AppendInkBatch(batch);
 		}
 		((RoutedEventArgs)e).Handled = true;
 		return true;
@@ -1638,10 +1843,16 @@ public sealed class ZoomCanvas : FrameworkElement
 			StylusPointCollection stylusPoints = e.GetStylusPoints((IInputElement)(object)this);
 			double inkTime = InkTime;
 			double lastInkTime = _lastInkTime;
-			for (int i = 0; i < ((Collection<StylusPoint>)(object)stylusPoints).Count; i++)
+			int stylusCount = ((Collection<StylusPoint>)(object)stylusPoints).Count;
+			List<InkSample> batch = new List<InkSample>(stylusCount);
+			for (int i = 0; i < stylusCount; i++)
 			{
-				AppendInk((Point)((Collection<StylusPoint>)(object)stylusPoints)[i], PenPressure(e, ((Collection<StylusPoint>)(object)stylusPoints)[i]), lastInkTime + (inkTime - lastInkTime) * (double)(i + 1) / (double)((Collection<StylusPoint>)(object)stylusPoints).Count);
+				StylusPoint stylusPoint = ((Collection<StylusPoint>)(object)stylusPoints)[i];
+				Point stylusPosition = (Point)stylusPoint;
+				double time = ((stylusCount > 0) ? (lastInkTime + (inkTime - lastInkTime) * (double)(i + 1) / (double)stylusCount) : inkTime);
+				batch.Add(new InkSample(InkPoint(stylusPosition), stylusPosition, time, PenPressure(e, stylusPoint)));
 			}
+			AppendInkBatch(batch);
 			((RoutedEventArgs)e).Handled = true;
 		}
 	}
@@ -1670,6 +1881,9 @@ public sealed class ZoomCanvas : FrameworkElement
 	{
 		CancelAnnotationInput();
 		base.OnDpiChanged(oldDpi, newDpi);
+		NotifyInkLayerView();
+		_inkLayer.NotifyFullDirty();
+		FlushInkLayer();
 	}
 
 	private static float? PenPressure(StylusEventArgs e, StylusPoint point)

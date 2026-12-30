@@ -18,6 +18,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
@@ -47,6 +48,12 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private CancellationTokenSource? _updateCts;
 
+	private bool _introPlayed;
+
+	private bool _introSkipped;
+
+	private readonly TaskCompletionSource _introCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
 	private static readonly Brush UpdateSuccessBrush = FrozenBrush(47, 122, 87);
 
 	private static readonly Brush UpdateErrorBrush = FrozenBrush(179, 58, 75);
@@ -61,11 +68,30 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	internal async Task CheckSettingsAsync(string report)
 	{
+		SkipIntro();
 		await Dispatcher.InvokeAsync((Action)(() =>
 		{
 		}), (DispatcherPriority)2);
 		List<string> passed = new List<string>();
 		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 8, "设置包含启动与硬件、批注在内的八组");
+		ShowWelcome();
+		UpdateLayout();
+		Check(((UIElement)WelcomeSection).IsVisible && (int)((UIElement)StorageSection).Visibility == 2 && (int)((UIElement)AboutSection).Visibility == 2 && ((Selector)Groups).SelectedIndex == -1, "进入设置默认显示欢迎页");
+		Check(WelcomeVersionText.Text == "版本 " + UpdateService.CurrentVersionDisplay && AboutVersion.Text == "版本 " + UpdateService.CurrentVersionDisplay && UpdateStatus.Text == "当前版本 " + UpdateService.CurrentVersionDisplay, "欢迎页版本胶囊与关于页版本一致");
+		VersionCapsule.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		UpdateLayout();
+		Check(((Selector)Groups).SelectedIndex == 7 && ((UIElement)AboutSection).IsVisible && !((UIElement)WelcomeSection).IsVisible, "点击欢迎页版本胶囊进入关于页");
+		HomeButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		UpdateLayout();
+		Check(((UIElement)WelcomeSection).IsVisible && ((Selector)Groups).SelectedIndex == -1, "点击侧栏标志返回欢迎页");
+		RecommendedScaleButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		UpdateLayout();
+		Check(((Selector)Groups).SelectedIndex == 4 && ((UIElement)AppearanceSection).IsVisible, "欢迎页推荐卡片跳转到外观与音效");
+		HomeButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		RecommendedPalmButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		UpdateLayout();
+		Check(((Selector)Groups).SelectedIndex == 6 && ((UIElement)AnnotationSection).IsVisible, "欢迎页推荐卡片跳转到批注");
+		HomeButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 		ImageSource source = AboutLogo.Source;
 		BitmapSource val = (BitmapSource)(object)((source is BitmapSource) ? source : null);
 		Check(val != null && val.PixelWidth == 256, "关于页使用256像素原图而非放大ICO首帧");
@@ -83,6 +109,10 @@ public partial class SettingsWindow : Window, IComponentConnector
 		PresentationSettings.UseTransientStore(albumProfile);
 		Check(PresentationSettings.Current.SharpAlbumThumbnails, "高清缩略图设置可保存与恢复");
 		SharpAlbumToggle.IsChecked = false;
+		RecommendedSharpButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		Check(PresentationSettings.Current.SharpAlbumThumbnails && RecommendedSharpState.Text.Contains("已开启"), "欢迎页推荐卡片可直接开启高清缩略图");
+		RecommendedSharpButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+		Check(!PresentationSettings.Current.SharpAlbumThumbnails && SharpAlbumToggle.IsChecked == false, "再次点击推荐卡片恢复关闭并同步开关");
 		PresentationPreference presentationPreference = new PresentationPreference("qinghui", SoundEnabled: false, null, 0.4);
 		Check(Math.Abs(presentationPreference.EffectiveShutterVolume - 0.28) < 0.001 && Math.Abs(presentationPreference.EffectivePageVolume - 0.22) < 0.001, "旧单音量配置迁移为温和的双音量");
 		PresentationPreference presentationPreference2 = presentationPreference with
@@ -314,12 +344,20 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	internal void PrepareScanReview()
 	{
+		SkipIntro();
 		((Selector)Groups).SelectedIndex = 2;
 	}
 
 	internal void PrepareGroupReview(int group)
 	{
+		SkipIntro();
 		((Selector)Groups).SelectedIndex = group;
+	}
+
+	internal void PrepareWelcomeReview()
+	{
+		SkipIntro();
+		ShowWelcome();
 	}
 
 	public SettingsWindow()
@@ -338,12 +376,16 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 			_restoringPalm = false;
 		}
-		Version version = typeof(SettingsWindow).Assembly.GetName().Version;
 		string currentVersion = UpdateService.CurrentVersionDisplay;
 		AboutVersion.Text = "版本 " + currentVersion;
+		WelcomeVersionText.Text = "版本 " + currentVersion;
 		UpdateStatus.Text = "当前版本 " + currentVersion;
+		ShowWelcome();
+		Loaded += OnSettingsLoaded;
 		Closing += (object? _, CancelEventArgs _) =>
 		{
+			_introSkipped = true;
+			_introCompletion.TrySetResult();
 			_updateClosing = true;
 			_updateCts?.Cancel();
 			ScanningSection.FlushPending();
@@ -362,11 +404,12 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private void GroupChanged(object sender, SelectionChangedEventArgs e)
 	{
-		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null)
+		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null)
 		{
 			return;
 		}
 		int selectedIndex = ((Selector)Groups).SelectedIndex;
+		((UIElement)WelcomeSection).Visibility = (Visibility)((selectedIndex >= 0) ? 2 : 0);
 		((UIElement)StorageSection).Visibility = (Visibility)((selectedIndex != 0) ? 2 : 0);
 		((UIElement)AlbumSection).Visibility = (Visibility)((selectedIndex != 1) ? 2 : 0);
 		((UIElement)ScanningSection).Visibility = (Visibility)((selectedIndex != 2) ? 2 : 0);
@@ -383,6 +426,269 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)HelperSection).Visibility = (Visibility)((selectedIndex != 5) ? 2 : 0);
 		((UIElement)AnnotationSection).Visibility = (Visibility)((selectedIndex != 6) ? 2 : 0);
 		((UIElement)AboutSection).Visibility = (Visibility)((selectedIndex != 7) ? 2 : 0);
+		RefreshWelcomeStates();
+	}
+
+	private void ShowWelcome()
+	{
+		if (StorageSection == null || WelcomeSection == null)
+		{
+			return;
+		}
+		((Selector)Groups).SelectedIndex = -1;
+		((UIElement)WelcomeSection).Visibility = Visibility.Visible;
+		((UIElement)StorageSection).Visibility = Visibility.Collapsed;
+		((UIElement)AlbumSection).Visibility = Visibility.Collapsed;
+		((UIElement)ScanningSection).Visibility = Visibility.Collapsed;
+		((UIElement)CameraSection).Visibility = Visibility.Collapsed;
+		((UIElement)AppearanceSection).Visibility = Visibility.Collapsed;
+		((UIElement)HelperSection).Visibility = Visibility.Collapsed;
+		((UIElement)AnnotationSection).Visibility = Visibility.Collapsed;
+		((UIElement)AboutSection).Visibility = Visibility.Collapsed;
+		RefreshWelcomeStates();
+	}
+
+	private void RefreshWelcomeStates()
+	{
+		if (RecommendedSharpState == null)
+		{
+			return;
+		}
+		RecommendedSharpState.Text = PresentationSettings.Current.SharpAlbumThumbnails ? "已开启 · 点击关闭" : "已关闭 · 点击开启";
+		RecommendedScaleState.Text = $"{PresentationSettings.Current.MainInterfacePercent}% · 推荐 110%";
+		RecommendedPalmState.Text = $"阈值 {PalmEraserSettings.Current.TriggerThresholdDip:0} DIP";
+	}
+
+	private void GoHomeClick(object sender, RoutedEventArgs e)
+	{
+		ShowWelcome();
+	}
+
+	private void OpenAboutFromWelcome(object sender, RoutedEventArgs e)
+	{
+		((Selector)Groups).SelectedIndex = 7;
+	}
+
+	private void OpenAppearanceFromWelcome(object sender, RoutedEventArgs e)
+	{
+		((Selector)Groups).SelectedIndex = 4;
+	}
+
+	private void OpenAnnotationFromWelcome(object sender, RoutedEventArgs e)
+	{
+		((Selector)Groups).SelectedIndex = 6;
+	}
+
+	private void ToggleRecommendedSharp(object sender, RoutedEventArgs e)
+	{
+		bool next = !PresentationSettings.Current.SharpAlbumThumbnails;
+		try
+		{
+			PresentationSettings.Save(PresentationSettings.Current with
+			{
+				SharpAlbumThumbnails = next
+			});
+		}
+		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
+		{
+			MessageBox.Show((Window)(object)this, "高清缩略图设置未保存：" + ex.Message);
+			return;
+		}
+		_restoringSharpAlbum = true;
+		try
+		{
+			SharpAlbumToggle.IsChecked = next;
+		}
+		finally
+		{
+			_restoringSharpAlbum = false;
+		}
+		RefreshWelcomeStates();
+	}
+
+	private async void OnSettingsLoaded(object? sender, RoutedEventArgs e)
+	{
+		if (_introPlayed)
+		{
+			return;
+		}
+		_introPlayed = true;
+		if (_introSkipped || !SystemParameters.ClientAreaAnimation)
+		{
+			SkipIntro();
+			return;
+		}
+		await PlayIntroAsync();
+	}
+
+	internal void SkipIntro()
+	{
+		_introSkipped = true;
+		_introCompletion.TrySetResult();
+		if (IntroLayer == null || SettingsBody == null || WelcomeLogoHost == null)
+		{
+			return;
+		}
+		IntroOutline.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, null);
+		IntroFill.BeginAnimation(UIElement.OpacityProperty, null);
+		IntroScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+		IntroScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+		IntroTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+		IntroTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+		IntroLayer.BeginAnimation(UIElement.OpacityProperty, null);
+		SettingsBody.BeginAnimation(UIElement.OpacityProperty, null);
+		WelcomeLogoHost.BeginAnimation(UIElement.OpacityProperty, null);
+		IntroLayer.Opacity = 1.0;
+		IntroLayer.Visibility = Visibility.Collapsed;
+		SettingsBody.Opacity = 1.0;
+		WelcomeLogoHost.Opacity = 1.0;
+	}
+
+	private async Task PlayIntroAsync()
+	{
+		WelcomeLogoHost.Opacity = 0.0;
+		SettingsBody.Opacity = 0.0;
+		IntroFill.Opacity = 0.0;
+		IntroScale.ScaleX = 1.0;
+		IntroScale.ScaleY = 1.0;
+		IntroTranslate.X = 0.0;
+		IntroTranslate.Y = 0.0;
+		IntroLayer.Opacity = 1.0;
+		IntroLayer.Visibility = Visibility.Visible;
+		UpdateLayout();
+		double length = GeometryLength(IntroOutline.Data);
+		double ratio = length / Math.Max(1.0, IntroOutline.StrokeThickness);
+		IntroOutline.StrokeDashArray = new DoubleCollection { ratio, ratio };
+		IntroOutline.StrokeDashOffset = ratio;
+		// 阶段 1：1 秒描边。
+		TaskCompletionSource drawDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		DoubleAnimation draw = new DoubleAnimation(ratio, 0.0, TimeSpan.FromSeconds(1.0))
+		{
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		draw.Completed += delegate
+		{
+			drawDone.TrySetResult();
+		};
+		IntroOutline.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, draw);
+		await Task.WhenAny(drawDone.Task, _introCompletion.Task);
+		if (_introSkipped)
+		{
+			return;
+		}
+		// 阶段 2：填充为 logo 颜色。
+		await Task.WhenAny(AnimateValue(IntroFill, UIElement.OpacityProperty, 0.0, 1.0, 0.28), _introCompletion.Task);
+		if (_introSkipped)
+		{
+			return;
+		}
+		// 阶段 3：移动到欢迎页 logo 位置并缩小到目标尺寸。
+		Point target = WelcomeLogoHost.TranslatePoint(new Point(WelcomeLogoHost.ActualWidth / 2.0, WelcomeLogoHost.ActualHeight / 2.0), IntroLayer);
+		Point center = new Point(IntroLayer.ActualWidth / 2.0, IntroLayer.ActualHeight / 2.0);
+		double scale = (WelcomeLogoHost.ActualWidth * 0.9) / IntroLogoRoot.ActualWidth;
+		await Task.WhenAny(AnimateMove(target.X - center.X, target.Y - center.Y, scale, 0.42), _introCompletion.Task);
+		if (_introSkipped)
+		{
+			return;
+		}
+		// 阶段 4：露出欢迎页与所有设置信息。
+		WelcomeLogoHost.Opacity = 1.0;
+		Task showBody = AnimateValue(SettingsBody, UIElement.OpacityProperty, 0.0, 1.0, 0.24);
+		Task hideIntro = AnimateValue(IntroLayer, UIElement.OpacityProperty, 1.0, 0.0, 0.24);
+		await Task.WhenAll(showBody, hideIntro);
+		if (_introSkipped)
+		{
+			return;
+		}
+		IntroLayer.Visibility = Visibility.Collapsed;
+		IntroLayer.Opacity = 1.0;
+		SettingsBody.Opacity = 1.0;
+		WelcomeLogoHost.Opacity = 1.0;
+	}
+
+	private static Task AnimateValue(UIElement target, DependencyProperty property, double from, double to, double seconds)
+	{
+		TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		DoubleAnimation animation = new DoubleAnimation(from, to, TimeSpan.FromSeconds(seconds))
+		{
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		animation.Completed += delegate
+		{
+			completion.TrySetResult();
+		};
+		target.BeginAnimation(property, animation);
+		return completion.Task;
+	}
+
+	private Task AnimateMove(double dx, double dy, double scale, double seconds)
+	{
+		TaskCompletionSource completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		Duration duration = new Duration(TimeSpan.FromSeconds(seconds));
+		CubicEase ease = new CubicEase
+		{
+			EasingMode = EasingMode.EaseInOut
+		};
+		DoubleAnimation moveX = new DoubleAnimation(dx, duration)
+		{
+			EasingFunction = ease,
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		DoubleAnimation moveY = new DoubleAnimation(dy, duration)
+		{
+			EasingFunction = ease,
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		DoubleAnimation scaleX = new DoubleAnimation(scale, duration)
+		{
+			EasingFunction = ease,
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		DoubleAnimation scaleY = new DoubleAnimation(scale, duration)
+		{
+			EasingFunction = ease,
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		moveY.Completed += delegate
+		{
+			completion.TrySetResult();
+		};
+		IntroTranslate.BeginAnimation(TranslateTransform.XProperty, moveX);
+		IntroTranslate.BeginAnimation(TranslateTransform.YProperty, moveY);
+		IntroScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
+		IntroScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
+		return completion.Task;
+	}
+
+	private static double GeometryLength(Geometry geometry)
+	{
+		PathGeometry flattened = geometry.GetFlattenedPathGeometry();
+		double total = 0.0;
+		foreach (PathFigure figure in flattened.Figures)
+		{
+			Point previous = figure.StartPoint;
+			foreach (PathSegment segment in figure.Segments)
+			{
+				if (segment is PolyLineSegment polyline)
+				{
+					foreach (Point point in polyline.Points)
+					{
+						total += (point - previous).Length;
+						previous = point;
+					}
+				}
+				else if (segment is LineSegment line)
+				{
+					total += (line.Point - previous).Length;
+					previous = line.Point;
+				}
+			}
+			if (figure.IsClosed)
+			{
+				total += (figure.StartPoint - previous).Length;
+			}
+		}
+		return total;
 	}
 
 	private void PalmSettingChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -398,6 +704,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 				TriggerThresholdDip = PalmThreshold.Value,
 				DefaultSizeDip = PalmSize.Value
 			});
+			RefreshWelcomeStates();
 		}
 		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
 		{
@@ -472,6 +779,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 			{
 				SharpAlbumThumbnails = (SharpAlbumToggle.IsChecked == true)
 			});
+			RefreshWelcomeStates();
 		}
 		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
 		{

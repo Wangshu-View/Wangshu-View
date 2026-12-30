@@ -56,6 +56,10 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 
 	private ConfirmationKind _photoConfirmation;
 
+	private bool _dragOutside;
+
+	public event Action<PageDocument>? PhotoDraggedOut;
+
 	public static readonly DependencyProperty IsRightSideProperty = DependencyProperty.Register("IsRightSide", typeof(bool), typeof(AlbumView), new PropertyMetadata((object)false));
 
 	private ConfirmationKind _batchConfirmation;
@@ -277,6 +281,7 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 	private bool BeginSwipe(object source, Point point)
 	{
 		CancelSwipe();
+		_dragOutside = false;
 		Button val = FindPhotoCard(source);
 		if (_actionsCard != null && !UiTree.Contains((DependencyObject)(Grid)((FrameworkElement)_actionsCard).Parent, (DependencyObject?)((source is DependencyObject) ? source : null)) && !UiTree.Contains((DependencyObject)(object)_actionRail, (DependencyObject?)((source is DependencyObject) ? source : null)))
 		{
@@ -331,6 +336,15 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 				actionSlide.X = (double)(-InwardDirection) * Math.Clamp((0.0 - val.X) * (double)InwardDirection, 0.0, ((FrameworkElement)_actionRail).Width);
 			}
 		}
+		else if (_swipeDirection > 0)
+		{
+			// 向画布方向拖出相册边界，松手后触发对比。
+			double outside = IsRightSide ? (0.0 - 14.0 - point.X) : (point.X - (ActualWidth + 14.0));
+			if (outside > 0.0)
+			{
+				_dragOutside = true;
+			}
+		}
 		return true;
 	}
 
@@ -339,9 +353,15 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 		int swipeDirection = _swipeDirection;
 		Button swipeCard = _swipeCard;
 		PageDocument swipePage = _swipePage;
+		bool dragOutside = _dragOutside;
 		TranslateTransform? actionSlide = _actionSlide;
 		double num = Math.Abs((actionSlide != null) ? actionSlide.X : 0.0);
 		EndSwipeInput();
+		if (swipeDirection > 0 && dragOutside && swipePage != null)
+		{
+			PhotoDraggedOut?.Invoke(swipePage);
+			return true;
+		}
 		if (swipeDirection < 0 && swipeCard != null && swipePage != null && ((FrameworkElement)swipeCard).DataContext == swipePage)
 		{
 			if (Session.IsMulti)
@@ -387,6 +407,7 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 		{
 			ReleaseMouseCapture();
 		}
+		_dragOutside = false;
 		_previewRequest?.Cancel();
 		SwipePreview.IsOpen = false;
 		SwipePreview.PlacementTarget = null;

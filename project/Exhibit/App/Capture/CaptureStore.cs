@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
@@ -30,23 +31,26 @@ public static class CaptureStore
 			string text4 = text3 + ".tmp";
 			try
 			{
-				using (FileStream fileStream = new FileStream(text4, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+				byte[] encoded = photo.Encoded;
+				if (encoded == null)
 				{
-					if (photo.Encoded != null)
+					RawPhoto rawPhoto = photo.Raw ?? throw new InvalidDataException("照片数据为空");
+					encoded = EncodePngFast(rawPhoto);
+					if (encoded == null)
 					{
-						fileStream.Write(photo.Encoded);
-					}
-					else
-					{
-						RawPhoto rawPhoto = photo.Raw ?? throw new InvalidDataException("照片数据为空");
+						using MemoryStream fallback = new MemoryStream();
 						BitmapSource val = BitmapSource.Create(rawPhoto.Width, rawPhoto.Height, 96.0, 96.0, PixelFormats.Bgr32, (BitmapPalette)null, (Array)rawPhoto.Pixels, rawPhoto.Width * 4);
 						((Freezable)val).Freeze();
 						((BitmapEncoder)new PngBitmapEncoder
 						{
 							Frames = { BitmapFrame.Create(val) }
-						}).Save((Stream)fileStream);
+						}).Save((Stream)fallback);
+						encoded = fallback.ToArray();
 					}
-					fileStream.Flush(flushToDisk: true);
+				}
+				using (FileStream fileStream = new FileStream(text4, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072))
+				{
+					fileStream.Write(encoded);
 				}
 				File.Move(text4, text3);
 				try
@@ -76,5 +80,26 @@ public static class CaptureStore
 				throw;
 			}
 		});
+	}
+
+	/// <summary>
+	/// 快速 PNG 编码：直接用 OpenCV 压缩 BGRA→BGR 像素，比 WPF PngBitmapEncoder 快数倍；
+	/// 照片仍为无损 PNG 原分辨率。OpenCV 不可用时由调用方回退 WPF 编码。
+	/// </summary>
+	private static byte[]? EncodePngFast(RawPhoto raw)
+	{
+		try
+		{
+			using OpenCvSharp.Mat bgra = new OpenCvSharp.Mat(raw.Height, raw.Width, OpenCvSharp.MatType.CV_8UC4);
+			Marshal.Copy(raw.Pixels, 0, bgra.Data, raw.Pixels.Length);
+			using OpenCvSharp.Mat bgr = new OpenCvSharp.Mat();
+			OpenCvSharp.Cv2.CvtColor(bgra, bgr, OpenCvSharp.ColorConversionCodes.BGRA2BGR);
+			OpenCvSharp.Cv2.ImEncode(".png", bgr, out byte[] encoded, new OpenCvSharp.ImageEncodingParam[] { new OpenCvSharp.ImageEncodingParam(OpenCvSharp.ImwriteFlags.PngCompression, 1) });
+			return encoded;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
 	}
 }

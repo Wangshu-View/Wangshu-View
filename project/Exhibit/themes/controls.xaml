@@ -520,11 +520,11 @@
     <Setter Property="HorizontalAlignment" Value="Center" />
   </Style>
   <Style x:Key="SettingsCard" TargetType="{x:Type Border}">
-    <Setter Property="Background" Value="{DynamicResource PhotoBackground}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource SurfaceBorder}" />
+    <Setter Property="Background" Value="#FFFFFFFF" />
+    <Setter Property="BorderBrush" Value="#E4ECF8" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Border.CornerRadius" Value="8" />
-    <Setter Property="Border.Padding" Value="14" />
+    <Setter Property="Border.CornerRadius" Value="14" />
+    <Setter Property="Border.Padding" Value="16" />
     <Setter Property="Margin" Value="0,0,0,12" />
   </Style>
   <Style x:Key="SettingsNavigation" TargetType="{x:Type ListBoxItem}">

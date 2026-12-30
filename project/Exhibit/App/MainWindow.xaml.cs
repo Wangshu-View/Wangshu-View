@@ -35,6 +35,7 @@ using Exhibit.App.Assistant;
 using Exhibit.App.Audio;
 using Exhibit.App.Canvas;
 using Exhibit.App.Capture;
+using Exhibit.App.Compare;
 using Exhibit.App.Controls;
 using Exhibit.App.Diagnostics;
 using Exhibit.App.Imaging;
@@ -233,6 +234,40 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private bool _wasMulti;
 
+	private bool _compareActive;
+
+	private PageDocument? _comparePending;
+
+	internal bool CompareActive => _compareActive;
+
+	internal CompareView CompareHost => CompareViewHost;
+
+	internal PageDocument? ComparePending => _comparePending;
+
+	private bool _captureHidden;
+
+	private bool _captureSwiping;
+
+	private bool _captureSwipeTouch;
+
+	private bool _captureMouseDown;
+
+	private int _captureSwipeTouchId = -1;
+
+	private Point _captureSwipeStart;
+
+	private const double CaptureEdgeWidth = 26.0;
+
+	private Point _captureEdgeStart;
+
+	private bool _captureEdgeTracking;
+
+	private int _captureEdgeTouchId = -1;
+
+	internal bool CapturePanelHidden => _captureHidden;
+
+	internal double CapturePanelOffset => CapturePanelSlide.X;
+
 	private WindowState _previousState;
 
 	private long _loadVersion;
@@ -250,6 +285,8 @@ public partial class MainWindow : Window, IComponentConnector
 	private long _captureRoundId;
 
 	private BitmapSource? _activeBitmap;
+
+	private object? _photoTiming;
 
 	private CanvasPage _livePage = new CanvasPage(1080.0, 1920.0);
 
@@ -1058,7 +1095,7 @@ public partial class MainWindow : Window, IComponentConnector
 			a.Up();
 			await Dispatcher.Yield((DispatcherPriority)4);
 		}
-		Check(((Collection<Stroke>)(object)routedInk.Strokes).Count == 200 && !((UIElement)Surface).TouchesCaptured.Any(), "一万次批注Touch移动、20次写字转双指后，笔数准确且无残留捕获");
+		Check(((Collection<Stroke>)(object)routedInk.Strokes).Count == 200 && !((UIElement)Surface).TouchesCaptured.Any(), $"一万次批注Touch移动、20次写字转双指后，笔数准确且无残留捕获");
 		Check(Surface.RenderPasses - routedRender < 4, "密集批注输入没有逐点重画照片场景");
 		int count = ((Collection<Stroke>)(object)routedInk.Strokes).Count;
 		a.Down(new Point(610.0, 310.0));
@@ -1335,7 +1372,7 @@ public partial class MainWindow : Window, IComponentConnector
 		_eraserHoldCompleted = true;
 		EraserHoldRing.Progress = 1.0;
 		EraserHoldRing.Rotation = 0.0;
-		bool cleared = Surface.ClearAnnotationStrokes();
+		bool cleared = ActiveSurface.ClearAnnotationStrokes();
 		_suppressEraserClick = true;
 		Status.Text = cleared ? "已清空当前页笔迹 · 可撤销" : "当前页没有可清空的笔迹";
 	}
@@ -1390,10 +1427,362 @@ public partial class MainWindow : Window, IComponentConnector
 		_eraserHoldHideTimer.Start();
 	}
 
+	private static bool IsWithin(DependencyObject? source, DependencyObject? ancestor)
+	{
+		for (DependencyObject? current = source; current != null; current = VisualTreeHelper.GetParent(current))
+		{
+			if (object.ReferenceEquals(current, ancestor))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private void CaptureCardTouchDown(object sender, TouchEventArgs e)
+	{
+		if (_captureHidden)
+		{
+			if (!IsWithin((DependencyObject)e.OriginalSource, CaptureEdgeHandle))
+			{
+				return;
+			}
+			_captureEdgeTouchId = e.TouchDevice.Id;
+			_captureEdgeTracking = true;
+			_captureEdgeStart = e.GetTouchPoint((IInputElement)InterfaceLayer).Position;
+			return;
+		}
+		if (IsWithin((DependencyObject)e.OriginalSource, CaptureModeSlider) || IsWithin((DependencyObject)e.OriginalSource, ShutterButton))
+		{
+			return;
+		}
+		_captureSwipeTouch = true;
+		_captureSwipeTouchId = e.TouchDevice.Id;
+		_captureSwiping = false;
+		_captureSwipeStart = e.GetTouchPoint((IInputElement)InterfaceLayer).Position;
+	}
+
+	private void CaptureCardTouchMove(object sender, TouchEventArgs e)
+	{
+		if (_captureHidden)
+		{
+			if (_captureEdgeTracking && e.TouchDevice.Id == _captureEdgeTouchId && UpdateCaptureEdgeSwipe(e.GetTouchPoint((IInputElement)InterfaceLayer).Position))
+			{
+				e.Handled = true;
+			}
+			return;
+		}
+		if (!_captureSwipeTouch || e.TouchDevice.Id != _captureSwipeTouchId)
+		{
+			return;
+		}
+		Point position = e.GetTouchPoint((IInputElement)InterfaceLayer).Position;
+		if (BeginCaptureSwipe(position))
+		{
+			if (!object.ReferenceEquals(e.TouchDevice.Captured, CaptureCard))
+			{
+				e.TouchDevice.Capture((IInputElement)CaptureCard);
+			}
+			e.Handled = true;
+		}
+	}
+
+	private void CaptureCardTouchUp(object sender, TouchEventArgs e)
+	{
+		if (_captureHidden)
+		{
+			if (e.TouchDevice.Id == _captureEdgeTouchId)
+			{
+				_captureEdgeTracking = false;
+				_captureEdgeTouchId = -1;
+			}
+			return;
+		}
+		if (!_captureSwipeTouch || e.TouchDevice.Id != _captureSwipeTouchId)
+		{
+			return;
+		}
+		bool swiping = _captureSwiping;
+		FinishCaptureSwipe(e.GetTouchPoint((IInputElement)InterfaceLayer).Position, e.TouchDevice);
+		if (swiping)
+		{
+			e.Handled = true;
+		}
+	}
+
+	private void CaptureCardLostTouchCapture(object sender, TouchEventArgs e)
+	{
+		if (e.TouchDevice.Id == _captureSwipeTouchId)
+		{
+			_captureSwipeTouch = false;
+			_captureSwiping = false;
+			_captureSwipeTouchId = -1;
+		}
+		if (e.TouchDevice.Id == _captureEdgeTouchId)
+		{
+			_captureEdgeTracking = false;
+			_captureEdgeTouchId = -1;
+		}
+	}
+
+	private void CaptureCardMouseDown(object sender, MouseButtonEventArgs e)
+	{
+		if ((int)e.ChangedButton != 0 || e.StylusDevice != null)
+		{
+			// 触摸会被 WPF 提升为鼠标事件，统一交给触摸路径处理，避免两套状态互相覆盖。
+			return;
+		}
+		if (_captureHidden)
+		{
+			_captureEdgeTracking = IsWithin((DependencyObject)e.OriginalSource, CaptureEdgeHandle);
+			if (_captureEdgeTracking)
+			{
+				_captureEdgeStart = e.GetPosition((IInputElement)InterfaceLayer);
+			}
+			return;
+		}
+		if (IsWithin((DependencyObject)e.OriginalSource, CaptureModeSlider) || IsWithin((DependencyObject)e.OriginalSource, ShutterButton))
+		{
+			return;
+		}
+		_captureSwipeTouch = false;
+		_captureSwipeTouchId = -1;
+		_captureSwiping = false;
+		_captureMouseDown = true;
+		_captureSwipeStart = e.GetPosition((IInputElement)InterfaceLayer);
+	}
+
+	private void CaptureCardMouseMove(object sender, MouseEventArgs e)
+	{
+		if (e.StylusDevice != null)
+		{
+			return;
+		}
+		if (_captureHidden)
+		{
+			if (_captureEdgeTracking && (int)e.LeftButton == 1 && UpdateCaptureEdgeSwipe(e.GetPosition((IInputElement)InterfaceLayer)))
+			{
+				e.Handled = true;
+			}
+			return;
+		}
+		if (!_captureMouseDown || (int)e.LeftButton != 1)
+		{
+			return;
+		}
+		Point position = e.GetPosition((IInputElement)InterfaceLayer);
+		if (BeginCaptureSwipe(position))
+		{
+			// 捕获到 CaptureCard 自身而不是窗口，确保 MouseUp 仍路由回这里并可靠释放。
+			if (!CaptureCard.IsMouseCaptured)
+			{
+				CaptureCard.CaptureMouse();
+			}
+			e.Handled = true;
+		}
+	}
+
+	private void CaptureCardMouseUp(object sender, MouseButtonEventArgs e)
+	{
+		if ((int)e.ChangedButton != 0 || e.StylusDevice != null)
+		{
+			return;
+		}
+		if (_captureHidden)
+		{
+			_captureEdgeTracking = false;
+			return;
+		}
+		if (!_captureMouseDown)
+		{
+			return;
+		}
+		bool swiping = _captureSwiping;
+		FinishCaptureSwipe(e.GetPosition((IInputElement)InterfaceLayer), null);
+		if (swiping)
+		{
+			e.Handled = true;
+		}
+	}
+
+	private void CaptureCardLostMouseCapture(object sender, MouseEventArgs e)
+	{
+		_captureMouseDown = false;
+		_captureSwiping = false;
+	}
+
+	private bool UpdateCaptureEdgeSwipe(Point position)
+	{
+		if (!_captureHidden || !_captureEdgeTracking)
+		{
+			return false;
+		}
+		if (position.X - _captureEdgeStart.X >= 20.0)
+		{
+			_captureEdgeTracking = false;
+			_captureEdgeTouchId = -1;
+			SetCapturePanelHidden(hidden: false, animate: true);
+			return true;
+		}
+		return false;
+	}
+
+	private bool BeginCaptureSwipe(Point position)
+	{
+		double dx = position.X - _captureSwipeStart.X;
+		double dy = position.Y - _captureSwipeStart.Y;
+		if (!_captureSwiping)
+		{
+			if (dx <= -36.0 && Math.Abs(dx) >= Math.Abs(dy) * 1.4)
+			{
+				_captureSwiping = true;
+				return true;
+			}
+			return false;
+		}
+		return true;
+	}
+
+	private void FinishCaptureSwipe(Point position, TouchDevice? touch)
+	{
+		double dx = position.X - _captureSwipeStart.X;
+		bool hide = _captureSwiping && dx <= -44.0;
+		_captureMouseDown = false;
+		_captureSwipeTouch = false;
+		_captureSwipeTouchId = -1;
+		_captureSwiping = false;
+		if (touch != null)
+		{
+			if (object.ReferenceEquals(touch.Captured, CaptureCard))
+			{
+				touch.Capture((IInputElement)null);
+			}
+		}
+		else if (CaptureCard.IsMouseCaptured)
+		{
+			CaptureCard.ReleaseMouseCapture();
+		}
+		if (hide)
+		{
+			SetCapturePanelHidden(hidden: true, animate: true);
+		}
+	}
+
+	private void CaptureEdgeTouchDown(object sender, TouchEventArgs e)
+	{
+		if (!_captureHidden)
+		{
+			return;
+		}
+		_captureEdgeTouchId = e.TouchDevice.Id;
+		_captureEdgeTracking = true;
+		_captureEdgeStart = e.GetTouchPoint((IInputElement)InterfaceLayer).Position;
+	}
+
+	private void CaptureEdgeTouchMove(object sender, TouchEventArgs e)
+	{
+		if (!_captureHidden || !_captureEdgeTracking || e.TouchDevice.Id != _captureEdgeTouchId)
+		{
+			return;
+		}
+		Point position = e.GetTouchPoint((IInputElement)InterfaceLayer).Position;
+		if (position.X - _captureEdgeStart.X >= 20.0)
+		{
+			e.Handled = true;
+			UpdateCaptureEdgeSwipe(position);
+		}
+	}
+
+	private void CaptureEdgeMouseDown(object sender, MouseButtonEventArgs e)
+	{
+		if (!_captureHidden || (int)e.ChangedButton != 0 || e.StylusDevice != null)
+		{
+			return;
+		}
+		_captureEdgeTracking = true;
+		_captureEdgeStart = e.GetPosition((IInputElement)InterfaceLayer);
+	}
+
+	private void CaptureEdgeMouseMove(object sender, MouseEventArgs e)
+	{
+		if (!_captureHidden || !_captureEdgeTracking || (int)e.LeftButton != 1 || e.StylusDevice != null)
+		{
+			return;
+		}
+		Point position = e.GetPosition((IInputElement)InterfaceLayer);
+		if (position.X - _captureEdgeStart.X >= 20.0)
+		{
+			e.Handled = true;
+			UpdateCaptureEdgeSwipe(position);
+		}
+	}
+
+	private void RestoreCaptureClick(object sender, RoutedEventArgs e)
+	{
+		SetCapturePanelHidden(hidden: false, animate: true);
+	}
+
+	internal void SetCapturePanelHidden(bool hidden, bool animate)
+	{
+		if (_captureHidden == hidden)
+		{
+			return;
+		}
+		_captureHidden = hidden;
+		if (hidden)
+		{
+			CloseFlyouts();
+		}
+		CaptureEdgeHandle.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
+		double width = ((FrameworkElement)LivePanel).ActualWidth;
+		if (width <= CaptureEdgeWidth)
+		{
+			width = ((FrameworkElement)LivePanel).Width;
+		}
+		if (double.IsNaN(width) || width <= CaptureEdgeWidth)
+		{
+			width = 206.0;
+		}
+		double target = hidden ? (CaptureEdgeWidth - width) : 0.0;
+		CapturePanelSlide.BeginAnimation(TranslateTransform.XProperty, null);
+		if (!animate || !SystemParameters.ClientAreaAnimation || !PresentationSettings.Current.InterfaceTransitions)
+		{
+			CapturePanelSlide.X = target;
+			return;
+		}
+		DoubleAnimation animation = new DoubleAnimation(target, TimeSpan.FromMilliseconds(hidden ? 230L : 210L))
+		{
+			EasingFunction = new CubicEase
+			{
+				EasingMode = EasingMode.EaseOut
+			},
+			FillBehavior = FillBehavior.HoldEnd
+		};
+		animation.Completed += delegate
+		{
+			CapturePanelSlide.BeginAnimation(TranslateTransform.XProperty, null);
+			CapturePanelSlide.X = target;
+		};
+		CapturePanelSlide.BeginAnimation(TranslateTransform.XProperty, animation);
+	}
+
 	private void CenterImage(object sender, RoutedEventArgs e)
 	{
-		Surface.Recenter();
+		ActiveSurface.Recenter();
 		Status.Text = "图像已回中";
+	}
+
+	private ZoomCanvas ActiveSurface => ((_compareActive ? CompareViewHost.ActiveCanvas : null) ?? Surface);
+
+	private AnnotationDocument? ActiveDocument => ActiveSurface.AnnotationDocument;
+
+	private void ApplyAnnotationTool(AnnotationTool tool, BrushSettings? settings = null)
+	{
+		Surface.SelectAnnotationTool(tool, settings);
+		if (_compareActive)
+		{
+			CompareViewHost.ApplyTool(tool, settings ?? Surface.InkSettings);
+		}
 	}
 
 	private async Task AttachAnnotationsAsync(PageDocument document)
@@ -1426,33 +1815,41 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			return;
 		}
-		bool flag = !_closingCamera && !Album.IsBusy && !Album.IsMulti && Surface.AnnotationDocument != null && (_photoMode || Surface.AnnotationDocument == _liveAnnotationDocument);
-		Surface.InkInputEnabled = flag;
-		if (!flag && Surface.AnnotationDocument != null)
+		ZoomCanvas surface = ActiveSurface;
+		AnnotationDocument? document = surface.AnnotationDocument;
+		bool flag = _compareActive
+			? (document != null && !Album.IsBusy)
+			: (!_closingCamera && !Album.IsBusy && !Album.IsMulti && document != null && (_photoMode || document == _liveAnnotationDocument));
+		if (_compareActive)
 		{
-			Surface.CancelAnnotationInput();
+			CompareViewHost.SetInputEnabled(!Album.IsBusy);
+		}
+		surface.InkInputEnabled = flag;
+		if (!flag && document != null)
+		{
+			surface.CancelAnnotationInput();
 		}
 		ToolButton penButton = PenButton;
 		bool isEnabled = (((UIElement)EraserButton).IsEnabled = flag);
 		((UIElement)penButton).IsEnabled = isEnabled;
-		((UIElement)InkUndoButton).IsEnabled = flag && (Surface.AnnotationDocument?.CanUndo ?? false);
-		((UIElement)InkRedoButton).IsEnabled = flag && (Surface.AnnotationDocument?.CanRedo ?? false);
-		MoveButton.IsActive = Surface.Tool == AnnotationTool.Move;
-		PenButton.IsActive = Surface.Tool == AnnotationTool.Pen;
-		EraserButton.IsActive = Surface.Tool == AnnotationTool.Eraser;
+		((UIElement)InkUndoButton).IsEnabled = flag && (document?.CanUndo ?? false);
+		((UIElement)InkRedoButton).IsEnabled = flag && (document?.CanRedo ?? false);
+		MoveButton.IsActive = surface.Tool == AnnotationTool.Move;
+		PenButton.IsActive = surface.Tool == AnnotationTool.Pen;
+		EraserButton.IsActive = surface.Tool == AnnotationTool.Eraser;
 		foreach (ToolButton item in ((IEnumerable)((Panel)InkColors).Children).OfType<ToolButton>())
 		{
-			item.IsActive = string.Equals((string)((FrameworkElement)item).Tag, ((object)Surface.InkSettings.Color/*cast due to constrained. prefix*/).ToString().Substring(3).Insert(0, "#"), StringComparison.OrdinalIgnoreCase);
+			item.IsActive = string.Equals((string)((FrameworkElement)item).Tag, ((object)surface.InkSettings.Color).ToString().Substring(3).Insert(0, "#"), StringComparison.OrdinalIgnoreCase);
 		}
 		foreach (ToolButton item2 in ((IEnumerable)((Panel)InkWidths).Children).OfType<ToolButton>())
 		{
-			item2.IsActive = (string)((FrameworkElement)item2).Tag == Surface.InkSettings.Width.ToString(CultureInfo.InvariantCulture);
+			item2.IsActive = (string)((FrameworkElement)item2).Tag == surface.InkSettings.Width.ToString(CultureInfo.InvariantCulture);
 		}
-		InkWidthValue.Text = Surface.InkSettings.Width.ToString("0", CultureInfo.InvariantCulture) + "px";
+		InkWidthValue.Text = surface.InkSettings.Width.ToString("0", CultureInfo.InvariantCulture) + "px";
 		_syncInkWidth = true;
 		try
 		{
-			((RangeBase)InkWidthSlider).Value = Surface.InkSettings.Width;
+			((RangeBase)InkWidthSlider).Value = surface.InkSettings.Width;
 		}
 		finally
 		{
@@ -1462,7 +1859,7 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void SelectPen(object sender, RoutedEventArgs e)
 	{
-		Surface.SelectAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+		ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
 		{
 			Kind = BrushKind.Soft
 		});
@@ -1477,14 +1874,14 @@ public partial class MainWindow : Window, IComponentConnector
 			_suppressEraserClick = false;
 			return;
 		}
-		Surface.SelectAnnotationTool(AnnotationTool.Eraser);
+		ApplyAnnotationTool(AnnotationTool.Eraser);
 		Status.Text = "橡皮 · 慢擦小，快擦大 · 长按 0.75 秒清空当前笔迹";
 	}
 
 	private void ChooseInkBrush(object sender, RoutedEventArgs e)
 	{
 		BrushKind brushKind = (((string)((FrameworkElement)(ToolButton)sender).Tag == "Soft") ? BrushKind.Soft : BrushKind.Hard);
-		Surface.SelectAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+		ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
 		{
 			Kind = brushKind
 		});
@@ -1493,7 +1890,7 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void ChooseInkColor(object sender, RoutedEventArgs e)
 	{
-		Surface.SelectAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+		ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
 		{
 			Color = (Color)ColorConverter.ConvertFromString((string)((FrameworkElement)(ToolButton)sender).Tag)
 		});
@@ -1501,7 +1898,7 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void ChooseInkWidth(object sender, RoutedEventArgs e)
 	{
-		Surface.SelectAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+		ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
 		{
 			Width = double.Parse((string)((FrameworkElement)(ToolButton)sender).Tag, CultureInfo.InvariantCulture)
 		});
@@ -1511,7 +1908,7 @@ public partial class MainWindow : Window, IComponentConnector
 	{
 		if (!_syncInkWidth && IsInitialized && PenButton != null)
 		{
-			Surface.SelectAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+			ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
 			{
 				Width = Math.Round(e.NewValue)
 			});
@@ -1520,24 +1917,27 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void UndoInk(object sender, RoutedEventArgs e)
 	{
-		Surface.CancelAnnotationInput();
-		Surface.AnnotationDocument?.Undo();
+		ZoomCanvas surface = ActiveSurface;
+		surface.CancelAnnotationInput();
+		surface.AnnotationDocument?.Undo();
 	}
 
 	private void RedoInk(object sender, RoutedEventArgs e)
 	{
-		Surface.CancelAnnotationInput();
-		Surface.AnnotationDocument?.Redo();
+		ZoomCanvas surface = ActiveSurface;
+		surface.CancelAnnotationInput();
+		surface.AnnotationDocument?.Redo();
 	}
 
 	private async void ExportAnnotation(object sender, RoutedEventArgs e)
 	{
-		if (!_photoMode || _activePage == null || Album.IsBusy || Surface.AnnotationDocument == null)
+		ZoomCanvas surface = ActiveSurface;
+		PageDocument? activePage = _compareActive ? CompareViewHost.ActivePage : _activePage;
+		if ((!(_photoMode || _compareActive)) || activePage == null || Album.IsBusy || surface.AnnotationDocument == null)
 		{
 			return;
 		}
-		Surface.CancelAnnotationInput();
-		PageDocument activePage = _activePage;
+		surface.CancelAnnotationInput();
 		SaveFileDialog val = new SaveFileDialog
 		{
 			Filter = "PNG 图片|*.png",
@@ -1554,7 +1954,7 @@ public partial class MainWindow : Window, IComponentConnector
 			Status.Text = "请选择新文件名，保留原照片和处理图";
 			return;
 		}
-		(DrawingGroup Drawing, Size Size) export = Surface.CreateAnnotationExport();
+		(DrawingGroup Drawing, Size Size) export = surface.CreateAnnotationExport();
 		Album.IsBusy = true;
 		Status.Text = "正在另存批注图…";
 		try
@@ -2412,16 +2812,44 @@ public partial class MainWindow : Window, IComponentConnector
 		try
 		{
 			CameraPreference orientation = _cameraPreference;
+			Stopwatch photoStage = Stopwatch.StartNew();
 			CameraPhoto photo = await _camera.TakePhotoAsync();
+			double cameraMs = photoStage.Elapsed.TotalMilliseconds;
+			photoStage.Restart();
 			SoundFeedback.Play(SoundCue.Shutter);
 			int angle = CameraOrientation.Effective(orientation, photo.Width, photo.Height);
 			if (angle != 0)
 			{
 				photo = await Task.Run(() => CameraOrientation.Rotate(photo, angle));
 			}
-			string path = await CaptureStore.SaveAsync(photo);
-			(int, int, BitmapSource) tuple = await Task.Run(() => ImageLoader.LoadThumbnail(path));
-			PageDocument page = new PageDocument(Path.GetFileName(path), path, new CanvasPage(tuple.Item1, tuple.Item2), (ImageSource)(object)tuple.Item3);
+			double rotateMs = photoStage.Elapsed.TotalMilliseconds;
+			photoStage.Restart();
+			// 保存 PNG 与生成缩略图并行：缩略图直接从内存中的原生帧缩放，不再回读整张磁盘 PNG 解码。
+			Task<string> saveTask = CaptureStore.SaveAsync(photo);
+			BitmapSource? thumbnail = null;
+			if (photo.Raw != null)
+			{
+				BitmapSource frame = BitmapSource.Create(photo.Raw.Width, photo.Raw.Height, 96.0, 96.0, PixelFormats.Bgr32, (BitmapPalette)null, (Array)photo.Raw.Pixels, photo.Raw.Width * 4);
+				((Freezable)frame).Freeze();
+				thumbnail = ImageLoader.CreateThumbnail(frame);
+			}
+			double thumbMs = photoStage.Elapsed.TotalMilliseconds;
+			photoStage.Restart();
+			string path = await saveTask;
+			double saveMs = photoStage.Elapsed.TotalMilliseconds;
+			if (thumbnail == null)
+			{
+				(int, int, BitmapSource) tuple = await Task.Run(() => ImageLoader.LoadThumbnail(path));
+				thumbnail = tuple.Item3;
+			}
+			_photoTiming = new
+			{
+				CameraMs = cameraMs,
+				RotateMs = rotateMs,
+				ThumbMs = thumbMs,
+				SaveMs = saveMs
+			};
+			PageDocument page = new PageDocument(Path.GetFileName(path), path, new CanvasPage(photo.Width, photo.Height), (ImageSource)(object)thumbnail);
 			AddCapturedPage(page, enqueue, tuning.Options, captureRound);
 			Status.Text = (_photoNotice = $"已保存 {photo.Width} × {photo.Height} · {photo.Method}");
 			_photoNoticeUntil = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 4;
@@ -2431,7 +2859,8 @@ public partial class MainWindow : Window, IComponentConnector
 				Width = photo.Width,
 				Height = photo.Height,
 				Method = photo.Method,
-				TotalMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds
+				TotalMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+				Timing = _photoTiming
 			});
 			return true;
 		}
@@ -2727,6 +3156,470 @@ public partial class MainWindow : Window, IComponentConnector
 		Pages.Add(pageDocument);
 		ActivatePage(pageDocument, null);
 		ShowPhotoProcessing(this, new RoutedEventArgs());
+	}
+
+	internal async Task RunInkBenchAsync(string reportPath)
+	{
+		string root = Path.GetDirectoryName(Path.GetFullPath(reportPath)) ?? ".";
+		Directory.CreateDirectory(root);
+		bool software = Environment.GetEnvironmentVariable("WS_INK_BENCH_SOFTWARE") == "1";
+		if (software)
+		{
+			RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+		}
+		await Task.Delay(300);
+		Surface.ShowPage(new CanvasPage(1240.0, 1754.0), null);
+		Surface.SetAnnotationDocument(_liveAnnotationDocument);
+		await Task.Delay(1200);
+		Dictionary<string, object?> report = new Dictionary<string, object?>();
+		report["RenderTier"] = RenderCapability.Tier >> 16;
+		report["SoftwareForced"] = software;
+		report["LogicalProcessors"] = Environment.ProcessorCount;
+		report["WindowWidth"] = ActualWidth;
+		report["WindowHeight"] = ActualHeight;
+		PresentationSource source = PresentationSource.FromVisual((Visual)(object)Surface);
+		int touchSeed = 7100;
+		bool liveCaptured = false;
+		async Task<Dictionary<string, object?>> MeasureStrokeAsync(int moves, double yBase)
+		{
+			DiagnosticTouch touch = new DiagnosticTouch(touchSeed++, (UIElement)(object)Surface, source);
+			double x0 = 420.0;
+			await Task.Delay(120);
+			List<double> moveMs = new List<double>();
+			List<double> gaps = new List<double>();
+			double previous = (double)Stopwatch.GetTimestamp() * 1000.0 / (double)Stopwatch.Frequency;
+			void MarkGap()
+			{
+				double nowMs = (double)Stopwatch.GetTimestamp() * 1000.0 / (double)Stopwatch.Frequency;
+				gaps.Add(nowMs - previous);
+				previous = nowMs;
+			}
+			long t0 = Stopwatch.GetTimestamp();
+			touch.Down(new Point(x0, yBase));
+			moveMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+			MarkGap();
+			for (int i = 1; i <= moves; i++)
+			{
+				await Task.Delay(8);
+				MarkGap();
+				t0 = Stopwatch.GetTimestamp();
+				touch.Move(new Point(x0 + i * 5.0, yBase + Math.Sin(i * 0.25) * 18.0));
+				moveMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+				if (i == 18 && !liveCaptured)
+				{
+					liveCaptured = true;
+					try
+					{
+						await Task.Delay(40);
+						FrameworkElement liveHost = (FrameworkElement)((ContentControl)this).Content;
+						RenderTargetBitmap liveShot = new RenderTargetBitmap((int)Math.Max(1.0, liveHost.ActualWidth), (int)Math.Max(1.0, liveHost.ActualHeight), 96.0, 96.0, PixelFormats.Pbgra32);
+						liveShot.Render((Visual)(object)liveHost);
+						PngBitmapEncoder liveEnc = new PngBitmapEncoder();
+						((BitmapEncoder)liveEnc).Frames.Add(BitmapFrame.Create((BitmapSource)(object)liveShot));
+						using FileStream liveFs = File.Create(Path.Combine(root, "live-stroke.png"));
+						((BitmapEncoder)liveEnc).Save((Stream)liveFs);
+					}
+					catch
+					{
+					}
+				}
+			}
+			await Task.Delay(8);
+			MarkGap();
+			t0 = Stopwatch.GetTimestamp();
+			touch.Up();
+			moveMs.Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
+			for (int w2 = 0; w2 < 8; w2++)
+			{
+				await Task.Delay(16);
+				MarkGap();
+			}
+			double[] sortedMoves = moveMs.Order().ToArray();
+			double[] sortedGaps = gaps.Order().ToArray();
+			Dictionary<string, object?> result = new Dictionary<string, object?>
+			{
+				["MoveAvgMs"] = Math.Round(sortedMoves.Average(), 3),
+				["MoveP95Ms"] = Math.Round(sortedMoves[(int)((double)(sortedMoves.Length - 1) * 0.95)], 3),
+				["MoveMaxMs"] = Math.Round(sortedMoves[sortedMoves.Length - 1], 3),
+				["MoveTotalMs"] = Math.Round(sortedMoves.Sum(), 2),
+				["GapP50Ms"] = Math.Round(sortedGaps[(int)((double)(sortedGaps.Length - 1) * 0.5)], 2),
+				["GapP95Ms"] = Math.Round(sortedGaps[(int)((double)(sortedGaps.Length - 1) * 0.95)], 2),
+				["GapMaxMs"] = Math.Round(sortedGaps[sortedGaps.Length - 1], 2),
+				["Ticks"] = sortedGaps.Length
+			};
+			return result;
+		}
+		void BulkAdd(int count, BrushKind kind)
+		{
+			AnnotationDocument doc = Surface.AnnotationDocument;
+			if (doc == null)
+			{
+				return;
+			}
+			for (int n = 0; n < count; n++)
+			{
+				int index = ((Collection<Stroke>)(object)doc.Strokes).Count;
+				using InkBuilder builder = new InkBuilder(new BrushSettings(kind, Colors.RoyalBlue, 6.0), PointerSource.Touch);
+				double ox = 2960.0 + (double)(index % 20) * 30.0;
+				double oy = 3860.0 + (double)(index / 20 % 24) * 30.0;
+				List<InkSample> samples = new List<InkSample>();
+				for (int i = 0; i < 12; i++)
+				{
+					samples.Add(new InkSample(new Point(ox + (double)i * 2.4, oy + Math.Sin((double)i * 0.5) * 6.0), new Point((double)i * 2.4, Math.Sin((double)i * 0.5) * 6.0), (double)i * 8.0, null));
+				}
+				builder.Append(CollectionsMarshal.AsSpan(samples));
+				doc.Add(builder.Finish());
+			}
+		}
+		Surface.SelectAnnotationTool(AnnotationTool.Pen, new BrushSettings(BrushKind.Soft, Color.FromRgb((byte)45, (byte)103, (byte)216), 8.0));
+		List<object> rounds = new List<object>();
+		report["Rounds"] = rounds;
+		int[] targets = new int[] { 0, 50, 150, 300 };
+		int built = 0;
+		int roundIndex = 0;
+		foreach (int target in targets)
+		{
+			if (target > built)
+			{
+				BulkAdd(target - built, BrushKind.Hard);
+				built = target;
+			}
+			await Task.Delay(250);
+			List<object> strokes = new List<object>();
+			for (int s2 = 0; s2 < 2; s2++)
+			{
+				strokes.Add(await MeasureStrokeAsync(30, 260.0 + (double)roundIndex * 45.0 + (double)s2 * 22.0));
+			}
+			rounds.Add(new Dictionary<string, object?>
+			{
+				["ExistingStrokes"] = target,
+				["InkVisuals"] = Surface.InkVisualCount,
+				["DocCount"] = ((Surface.AnnotationDocument == null) ? -1 : ((Collection<Stroke>)(object)Surface.AnnotationDocument.Strokes).Count),
+				["FullBakes"] = Surface.InkLayer.FullBakes,
+				["PatchBakes"] = Surface.InkLayer.PatchBakes,
+				["Rendered"] = Surface.InkLayer.RenderedStrokes,
+				["Strokes"] = strokes
+			});
+			roundIndex++;
+		}
+		InkLayerBase layer = Surface.InkLayer;
+		report["LayerType"] = layer.IsGpuBacked ? "gpu" : "cpu";
+		layer.Flush();
+		report["Layer"] = new Dictionary<string, object?>
+		{
+			["FullBakes"] = layer.FullBakes,
+			["PatchBakes"] = layer.PatchBakes,
+			["RegionBakes"] = layer.RegionBakes,
+			["RenderedStrokes"] = layer.RenderedStrokes,
+			["TotalBakeMs"] = Math.Round(layer.TotalBakeMs, 2),
+			["LastBakeMs"] = Math.Round(layer.LastBakeMs, 2),
+			["ViewStale"] = layer.IsViewStale
+		};
+		try
+		{
+			await Dispatcher.InvokeAsync((Action)(() =>
+			{
+			}), (DispatcherPriority)2);
+			FrameworkElement host = (FrameworkElement)((ContentControl)this).Content;
+			RenderTargetBitmap shot = new RenderTargetBitmap((int)Math.Max(1.0, host.ActualWidth), (int)Math.Max(1.0, host.ActualHeight), 96.0, 96.0, PixelFormats.Pbgra32);
+			shot.Render((Visual)(object)host);
+			PngBitmapEncoder encoder = new PngBitmapEncoder();
+			((BitmapEncoder)encoder).Frames.Add(BitmapFrame.Create((BitmapSource)(object)shot));
+			using FileStream fs = File.Create(Path.Combine(root, "ink-bench.png"));
+			((BitmapEncoder)encoder).Save((Stream)fs);
+		}
+		catch
+		{
+		}
+		await File.WriteAllTextAsync(reportPath, JsonSerializer.Serialize(report, new JsonSerializerOptions
+		{
+			WriteIndented = true
+		}));
+	}
+
+	internal async Task CheckV018Async(string reportPath, string samplePath)
+	{
+		await Dispatcher.InvokeAsync((Action)(() =>
+		{
+		}), (DispatcherPriority)2);
+		List<string> passed = new List<string>();
+		Dictionary<string, object?> metrics = new Dictionary<string, object?>();
+		string workDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(reportPath)) ?? ".", "v018");
+		Directory.CreateDirectory(workDir);
+		try
+		{
+			ReturnLive(this, new RoutedEventArgs());
+			UpdateLayout();
+			RepositionFlyouts();
+			UpdateLayout();
+			double panelWidth = ((FrameworkElement)LivePanel).ActualWidth;
+			bool animations = SystemParameters.ClientAreaAnimation && PresentationSettings.Current.InterfaceTransitions;
+			SetCapturePanelHidden(hidden: true, animate: false);
+			Check(CapturePanelHidden && (int)((UIElement)CaptureEdgeHandle).Visibility == 0 && Math.Abs(CapturePanelOffset - (26.0 - panelWidth)) < 1.0, "拍摄控件左划隐藏后只露出一小块边");
+			CaptureEdgeHandle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+			await Task.Delay(animations ? 330 : 50);
+			Check(!CapturePanelHidden && (int)((UIElement)CaptureEdgeHandle).Visibility == 2 && Math.Abs(CapturePanelOffset) < 0.01, "点击露出的边恢复拍摄控件");
+			SetCapturePanelHidden(hidden: true, animate: true);
+			await Task.Delay(animations ? 330 : 50);
+			Check(CapturePanelHidden && Math.Abs(CapturePanelOffset - (26.0 - panelWidth)) < 1.0, "隐藏动画完成后停靠在左边缘");
+			SetCapturePanelHidden(hidden: false, animate: true);
+			await Task.Delay(animations ? 330 : 50);
+			Check(!CapturePanelHidden && Math.Abs(CapturePanelOffset) < 1.0, "展现动画完成后恢复原位");
+			if (CaptureSwipeArea.ActualWidth > 10.0)
+			{
+				// 回归：点击空白（含轻微抖动）不得进入滑动/残留捕获，否则整个窗口会收不到点击。
+				PresentationSource cardSource = PresentationSource.FromVisual(CaptureCard);
+				DiagnosticTouch tap = new DiagnosticTouch(8811, (UIElement)(object)CaptureCard, cardSource);
+				tap.Down(new Point(5.0, ((FrameworkElement)CaptureCard).ActualHeight * 0.5));
+				tap.Move(new Point(4.0, ((FrameworkElement)CaptureCard).ActualHeight * 0.5));
+				tap.Up();
+				await Task.Delay(60);
+				Check(!CapturePanelHidden && Mouse.Captured == null && !CaptureCard.IsMouseCaptured && CaptureCard.IsHitTestVisible && tap.Captured == null, "点击拍摄控件空白区域不进入滑动、不遗留捕获");
+				PresentationSource swipeSource = PresentationSource.FromVisual(CaptureSwipeArea);
+				DiagnosticTouch swipe = new DiagnosticTouch(8801, (UIElement)(object)CaptureSwipeArea, swipeSource);
+				swipe.Down(new Point(150.0, 18.0));
+				swipe.Move(new Point(110.0, 18.0));
+				swipe.Move(new Point(60.0, 18.0));
+				swipe.Up();
+				await Task.Delay(animations ? 330 : 50);
+				Check(CapturePanelHidden, "在拍摄控件上向左滑动即可隐藏");
+				Check(Mouse.Captured == null && swipe.Captured == null && !CaptureCard.IsMouseCaptured, "左滑隐藏后不遗留鼠标/触摸捕获");
+				_captureEdgeTracking = true;
+				_captureEdgeStart = new Point(100.0, 100.0);
+				Check(UpdateCaptureEdgeSwipe(new Point(130.0, 100.0)), "在露出的边上向右滑动即可恢复");
+				await Task.Delay(animations ? 330 : 50);
+				Check(!CapturePanelHidden && (int)((UIElement)CaptureEdgeHandle).Visibility == 2, "右滑恢复后拍摄控件与边缘把手状态正确");
+				// 左滑未达阈值不隐藏，且手势状态完全复位
+				SetCapturePanelHidden(hidden: false, animate: false);
+				DiagnosticTouch shortSwipe = new DiagnosticTouch(8812, (UIElement)(object)CaptureSwipeArea, swipeSource);
+				shortSwipe.Down(new Point(150.0, 18.0));
+				shortSwipe.Move(new Point(130.0, 18.0));
+				shortSwipe.Up();
+				await Task.Delay(60);
+				Check(!CapturePanelHidden && Mouse.Captured == null && shortSwipe.Captured == null && !_captureSwipeTouch && !_captureSwiping && !_captureMouseDown, "小幅滑动不触发隐藏且手势状态复位");
+			}
+			SetCapturePanelHidden(hidden: false, animate: false);
+
+			// 墨迹渲染性能：大量笔迹绑定 + 增量添加 + 缩放
+			ReturnLive(this, new RoutedEventArgs());
+			Surface.ShowPage(new CanvasPage(1240.0, 1754.0), null);
+			AnnotationDocument loadDoc = new AnnotationDocument();
+			for (int i = 0; i < 1500; i++)
+			{
+				using InkBuilder builder = new InkBuilder(new BrushSettings(BrushKind.Hard, Colors.RoyalBlue, 8.0), PointerSource.Touch);
+				double ox = 100.0 + (i % 40) * 25.0;
+				double oy = 200.0 + (i / 40) * 40.0;
+				builder.Append(new InkSample[4]
+				{
+					new InkSample(new Point(ox, oy), new Point(0.0, 0.0), 0.0, null),
+					new InkSample(new Point(ox + 8.0, oy + 4.0), new Point(8.0, 4.0), 8.0, null),
+					new InkSample(new Point(ox + 16.0, oy + 1.0), new Point(16.0, 1.0), 16.0, null),
+					new InkSample(new Point(ox + 24.0, oy + 6.0), new Point(24.0, 6.0), 24.0, null)
+				});
+				loadDoc.Add(builder.Finish());
+			}
+			Stopwatch bindClock = Stopwatch.StartNew();
+			Surface.SetAnnotationDocument(loadDoc);
+			bindClock.Stop();
+			Check(loadDoc.Strokes.Count == 1500 && Surface.InkVisualCount == 1500, "1500 条墨迹绑定为独立视觉缓存");
+			long visualBefore = Surface.InkVisualChanges;
+			Stopwatch addClock = Stopwatch.StartNew();
+			for (int i = 0; i < 100; i++)
+			{
+				using InkBuilder builder = new InkBuilder(new BrushSettings(BrushKind.Hard, Colors.DodgerBlue, 8.0), PointerSource.Touch);
+				double ox = 500.0 + (i % 10) * 20.0;
+				double oy = 800.0 + (i / 10) * 20.0;
+				builder.Append(new InkSample[3]
+				{
+					new InkSample(new Point(ox, oy), new Point(0.0, 0.0), 0.0, null),
+					new InkSample(new Point(ox + 8.0, oy + 4.0), new Point(8.0, 4.0), 8.0, null),
+					new InkSample(new Point(ox + 16.0, oy + 2.0), new Point(16.0, 2.0), 16.0, null)
+				});
+				loadDoc.Add(builder.Finish());
+			}
+			addClock.Stop();
+			Check(Surface.InkVisualCount == 1600 && Surface.InkVisualChanges - visualBefore == 100, "新增墨迹只增量添加对应视觉对象，不重建全部笔迹");
+			double zoomBefore = Surface.PhysicalZoom;
+			Surface.Zoom(1.05);
+			Check(Surface.InkVisualCount == 1600 && Math.Abs(Surface.PhysicalZoom - zoomBefore) > 0.0001, "缩放只更新共享变换，不重建墨迹视觉对象");
+			// 位图墨迹层（Draw3 式 L2 分层）：新增只 patch、撤销只重烘焙脏区、缩放停手后整体重烘焙一次
+			Surface.InkLayer.Flush();
+			long patchBefore = Surface.InkLayer.PatchBakes;
+			long fullBefore = Surface.InkLayer.FullBakes;
+			using (InkBuilder patchBuilder = new InkBuilder(new BrushSettings(BrushKind.Hard, Colors.OrangeRed, 8.0), PointerSource.Touch))
+			{
+				patchBuilder.Append(new InkSample[3]
+				{
+					new InkSample(new Point(3060.0, 4020.0), new Point(3060.0, 4020.0), 0.0, null),
+					new InkSample(new Point(3072.0, 4026.0), new Point(3072.0, 4026.0), 8.0, null),
+					new InkSample(new Point(3084.0, 4022.0), new Point(3084.0, 4022.0), 16.0, null)
+				});
+				loadDoc.Add(patchBuilder.Finish());
+			}
+			Surface.InkLayer.Flush();
+			Check(Surface.InkLayer.PatchBakes == patchBefore + 1 && Surface.InkLayer.FullBakes == fullBefore, "新增笔迹只做局部脏矩形 patch 合成，不重建整层位图");
+			long regionBefore = Surface.InkLayer.RegionBakes;
+			loadDoc.Undo();
+			Surface.InkLayer.Flush();
+			Check(Surface.InkLayer.RegionBakes == regionBefore + 1 && Surface.InkLayer.FullBakes == fullBefore, "撤销只按脏矩形重烘焙受影响区域");
+			long zoomFullBefore = Surface.InkLayer.FullBakes;
+			Surface.Zoom(1.05);
+			await Task.Delay(280);
+			Surface.InkLayer.Flush();
+			bool cpuZoomRebaked = Surface.InkLayer.FullBakes == zoomFullBefore + 1;
+			bool gpuZoomDirect = Surface.InkLayer.IsGpuBacked && Surface.InkLayer.FullBakes == zoomFullBefore;
+			Check(!Surface.InkLayer.IsViewStale && (cpuZoomRebaked || gpuZoomDirect), "缩放期间只变换位图，停手后按新视图重烘焙一次");
+			metrics["InkStrokes"] = 1600;
+			metrics["InkBindMs"] = bindClock.Elapsed.TotalMilliseconds;
+			metrics["InkAdd100Ms"] = addClock.Elapsed.TotalMilliseconds;
+			metrics["InkBakeFull"] = Surface.InkLayer.FullBakes;
+			metrics["InkBakePatch"] = Surface.InkLayer.PatchBakes;
+			metrics["InkBakeRegion"] = Surface.InkLayer.RegionBakes;
+			metrics["InkBakeMs"] = Math.Round(Surface.InkLayer.TotalBakeMs, 2);
+
+			// 对比模式
+			ReturnLive(this, new RoutedEventArgs());
+			Pages.Clear();
+			string compareDir = Path.Combine(workDir, "compare");
+			Directory.CreateDirectory(compareDir);
+			List<PageDocument> comparePages = new List<PageDocument>();
+			for (int i = 0; i < 10; i++)
+			{
+				string copy = Path.Combine(compareDir, $"photo-{i + 1:00}{Path.GetExtension(samplePath)}");
+				File.Copy(samplePath, copy, overwrite: true);
+				(int, int, BitmapSource) thumb = await Task.Run(() => ImageLoader.LoadThumbnail(copy));
+				PageDocument document = new PageDocument($"对比 {i + 1}", copy, new CanvasPage(thumb.Item1, thumb.Item2), (ImageSource)(object)thumb.Item3, compareDir);
+				Pages.Add(document);
+				comparePages.Add(document);
+			}
+			ChangeAlbumSide(1);
+			await Task.Delay(80);
+			UpdateLayout();
+			LeftAlbumView.ScrollTo(comparePages[0]);
+			await Task.Delay(80);
+			UpdateLayout();
+			Button dragCard = FindVisuals<Button>((DependencyObject)(object)LeftAlbumView).First((Button button) => ((ContentControl)button).Content is AlbumTileLayout && object.ReferenceEquals(((FrameworkElement)button).DataContext, comparePages[0]));
+			Grid cardHost = (Grid)((FrameworkElement)dragCard).Parent;
+			Grid cardTile = (Grid)((FrameworkElement)cardHost).Parent;
+			DiagnosticTouch dragOut = new DiagnosticTouch(8899, (UIElement)(object)cardTile, PresentationSource.FromVisual((Visual)(object)cardTile));
+			Point dragStart = new Point(((FrameworkElement)dragCard).ActualWidth / 2.0, 40.0);
+			dragOut.Down(dragStart);
+			dragOut.Move(dragStart + new Vector(60.0, 0.0));
+			dragOut.Move(dragStart + new Vector(260.0, 0.0));
+			dragOut.Up();
+			await Task.Delay(200);
+			Check(!CompareActive && object.ReferenceEquals(ComparePending, comparePages[0]) && (int)((UIElement)ComparePendingBanner).Visibility == 0, "从相册将照片拖出触发对比准备（1 张，对比最少需要 2 张）");
+			await HandlePhotoDraggedOutForTestAsync(comparePages[0]);
+			Check(!CompareActive && object.ReferenceEquals(ComparePending, comparePages[0]), "重复拖出同一张照片不会开始对比");
+			await HandlePhotoDraggedOutForTestAsync(comparePages[1]);
+			Check(CompareActive && CompareHost.Count == 2 && (int)((UIElement)ComparePendingBanner).Visibility == 2, "拖出第 2 张照片进入对比");
+			LeftAlbumPanel.IsOpen = false;
+			RefreshPanelLayout();
+			UpdateLayout();
+			Stopwatch readyClock = Stopwatch.StartNew();
+			while (!(CompareHost.IsReady(0) && CompareHost.IsReady(1)) && readyClock.Elapsed.TotalSeconds < 15.0)
+			{
+				await Task.Delay(40);
+			}
+			Check(CompareHost.IsReady(0) && CompareHost.IsReady(1), "对比区图片与批注异步加载完成");
+			Check(CompareHost.GridRows == 1 && CompareHost.GridColumns == 2 && CompareHost.GridChildren == 2, "两张图片横向并排");
+			SolidColorBrush divider = CompareHost.DividerBrush as SolidColorBrush;
+			Check(divider != null && divider.Color == Color.FromRgb((byte)142, (byte)152, (byte)168), "对比图片之间带灰色分割线");
+			ZoomCanvas canvas0 = CompareHost.CanvasAt(0);
+			ZoomCanvas canvas1 = CompareHost.CanvasAt(1);
+			AnnotationDocument doc0 = CompareHost.DocumentAt(0);
+			AnnotationDocument doc1 = CompareHost.DocumentAt(1);
+			double zoom0 = canvas0.PhysicalZoom;
+			double zoom1 = canvas1.PhysicalZoom;
+			canvas0.Zoom(1.5);
+			Check(Math.Abs(canvas1.PhysicalZoom - zoom1) < 0.001 && Math.Abs(canvas0.PhysicalZoom - zoom0) > 0.001, "每张对比图片可独立缩放，互不影响");
+			CompareHost.SelectPane(comparePages[0]);
+			SelectPen(this, new RoutedEventArgs());
+			AnnotationPopup.IsOpen = false;
+			Check(canvas0.Tool == AnnotationTool.Pen && canvas1.Tool == AnnotationTool.Pen, "批注工具同步到每个对比格子");
+			using (InkBuilder strokeBuilder = new InkBuilder(new BrushSettings(BrushKind.Hard, Colors.Red, 6.0), PointerSource.Mouse))
+			{
+				strokeBuilder.Append(new InkSample[3]
+				{
+					new InkSample(new Point(100.0, 100.0), new Point(0.0, 0.0), 0.0, null),
+					new InkSample(new Point(140.0, 110.0), new Point(40.0, 10.0), 10.0, null),
+					new InkSample(new Point(180.0, 100.0), new Point(80.0, 0.0), 20.0, null)
+				});
+				doc0.Add(strokeBuilder.Finish());
+			}
+			Check(doc0.Strokes.Count == 1 && doc1.Strokes.Count == 0 && canvas0.InkVisualCount == 1, "每张对比图片拥有独立批注层");
+			CompareHost.SelectPane(comparePages[1]);
+			Check(object.ReferenceEquals(CompareHost.ActivePage, comparePages[1]), "点击切换活动对比图片");
+			InkUndoButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+			Check(doc0.Strokes.Count == 1, "撤销只作用于当前活动图片");
+			CompareHost.SelectPane(comparePages[0]);
+			InkUndoButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+			Check(doc0.Strokes.Count == 0, "切回第一张后可独立撤销其笔迹");
+			canvas0.Zoom(2.0);
+			ImageCenterButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+			Check(Status.Text == "图像已回中" && Math.Abs(canvas0.PhysicalZoom - zoom0) < 0.05, "对比中每张图片可单独回中");
+			(DrawingGroup Drawing, Size Size) export = canvas0.CreateAnnotationExport();
+			Check(export.Size.Width > 0.0 && export.Size.Height > 0.0, "对比中可导出单张批注图");
+			await HandlePhotoDraggedOutForTestAsync(comparePages[2]);
+			Stopwatch thirdClock = Stopwatch.StartNew();
+			while (!CompareHost.IsReady(2) && thirdClock.Elapsed.TotalSeconds < 10.0)
+			{
+				await Task.Delay(40);
+			}
+			Check(CompareHost.Count == 3 && CompareHost.GridRows == 1 && CompareHost.GridColumns == 3, "可继续拖入第 3 张图片横向三栏");
+			UpdateLayout();
+			await Dispatcher.InvokeAsync((Action)(() =>
+			{
+			}), (DispatcherPriority)2);
+			RenderWindowContent(Path.Combine(workDir, "compare-3.png"));
+			for (int i = 3; i < 9; i++)
+			{
+				await HandlePhotoDraggedOutForTestAsync(comparePages[i]);
+			}
+			Check(CompareHost.Count == 9 && CompareHost.GridRows == 3 && CompareHost.GridColumns == 3, "最多支持 9 张图片并排成 3×3 网格");
+			await HandlePhotoDraggedOutForTestAsync(comparePages[9]);
+			Check(CompareHost.Count == 9 && Status.Text.Contains("最多支持 9 张"), "拖入第 10 张时拒绝并提示最多 9 张");
+			CompareHost.RequestExit();
+			Check(!CompareActive && (int)((UIElement)CompareHost).Visibility == 2 && CompareHost.Count == 0, "退出对比清理全部对比格子");
+			ReturnLive(this, new RoutedEventArgs());
+			Check(!CompareActive && !_photoMode && Surface.AnnotationDocument == _liveAnnotationDocument, "退出对比后可恢复实况");
+			Pages.Clear();
+			File.WriteAllText(reportPath, JsonSerializer.Serialize(new
+			{
+				Passed = passed,
+				Metrics = metrics
+			}, new JsonSerializerOptions
+			{
+				WriteIndented = true
+			}));
+		}
+		catch (Exception ex)
+		{
+			Directory.CreateDirectory(workDir);
+			File.WriteAllText(Path.Combine(workDir, "failure.txt"), ex.ToString());
+			throw;
+		}
+		void Check(bool condition, string name)
+		{
+			if (!condition)
+			{
+				throw new InvalidOperationException(name);
+			}
+			passed.Add(name);
+		}
+		void RenderWindowContent(string path)
+		{
+			FrameworkElement root = (FrameworkElement)Content;
+			root.UpdateLayout();
+			int width = Math.Max(1, (int)Math.Round(root.ActualWidth));
+			int height = Math.Max(1, (int)Math.Round(root.ActualHeight));
+			RenderTargetBitmap bitmap = new RenderTargetBitmap(width, height, 96.0, 96.0, PixelFormats.Pbgra32);
+			bitmap.Render((Visual)(object)root);
+			PngBitmapEncoder encoder = new PngBitmapEncoder();
+			((BitmapEncoder)encoder).Frames.Add(BitmapFrame.Create((BitmapSource)(object)bitmap));
+			using FileStream stream = File.Create(path);
+			((BitmapEncoder)encoder).Save((Stream)stream);
+		}
 	}
 
 	internal async Task CheckCaptureWorkflowAsync(string reportPath, string samplePath)
@@ -4722,7 +5615,7 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			return;
 		}
-		bool flag = !_photoMode && !LeftAlbumPanel.IsOpen;
+		bool flag = !_photoMode && !LeftAlbumPanel.IsOpen && !_compareActive;
 		LivePanel.IsOpen = flag;
 		if (!flag)
 		{
@@ -4789,7 +5682,7 @@ public partial class MainWindow : Window, IComponentConnector
 	{
 		if (PhotoProcessButton != null)
 		{
-			bool flag = !Album.IsMulti && !Album.IsBusy;
+			bool flag = !Album.IsMulti && !Album.IsBusy && !_compareActive;
 			int num = ((_activePage == null) ? (-1) : Pages.IndexOf(_activePage));
 			ToolButton leftNext = LeftNext;
 			bool isEnabled = (((UIElement)RightNext).IsEnabled = flag && num >= 0 && num < Pages.Count - 1);
@@ -6940,6 +7833,13 @@ public partial class MainWindow : Window, IComponentConnector
 		InitializeComponent();
 		InitializeInterfaceScale();
 		InitializeAnnotations();
+		CompareViewHost.Store = _annotationStore;
+		CompareViewHost.RotationProvider = (BitmapSource bitmap) => PreviewRotation(bitmap.PixelWidth, bitmap.PixelHeight);
+		CompareViewHost.ExitRequested += delegate
+		{
+			CloseCompare();
+		};
+		CompareViewHost.StateChanged += RefreshAnnotationButtons;
 		InitializePanelLayout();
 		RefreshPresetLabel();
 		InitializeCameraUi();
@@ -6977,6 +7877,10 @@ public partial class MainWindow : Window, IComponentConnector
 			obj.DeleteMarkedRequested += async () =>
 			{
 				await mainWindow.DeleteAlbumPhotosAsync(mainWindow.Album.Marked);
+			};
+			obj.PhotoDraggedOut += (PageDocument page) =>
+			{
+				_ = mainWindow.HandlePhotoDraggedOutAsync(page);
 			};
 		}
 		DataContext = this;
@@ -7144,6 +8048,7 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void ActivatePage(PageDocument document, BitmapSource? image, bool playFeedback = true)
 	{
+		ClearComparePending();
 		if (document.ShowProcessed && image != null && (document.ProcessedPage == null || document.ProcessedPage.PixelWidth != (double)image.PixelWidth || document.ProcessedPage.PixelHeight != (double)image.PixelHeight))
 		{
 			document.ProcessedPage = new CanvasPage(image.PixelWidth, image.PixelHeight);
@@ -7170,6 +8075,11 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			return;
 		}
+		if (_compareActive)
+		{
+			CloseCompare();
+		}
+		ClearComparePending();
 		long version = ++_loadVersion;
 		_requestedPage = document;
 		_imageRequests.Cancel();
@@ -7333,8 +8243,8 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void SelectMove(object sender, RoutedEventArgs e)
 	{
-		Surface.SelectAnnotationTool(AnnotationTool.Move);
-		((UIElement)Surface).Focus();
+		ApplyAnnotationTool(AnnotationTool.Move);
+		ActiveSurface.Focus();
 	}
 
 	private void ShowMenu(object sender, RoutedEventArgs e)
@@ -7418,8 +8328,132 @@ public partial class MainWindow : Window, IComponentConnector
 		dockFlyout2.BringForward();
 	}
 
+	private void CancelComparePending(object sender, RoutedEventArgs e)
+	{
+		ClearComparePending();
+	}
+
+	private void ClearComparePending()
+	{
+		_comparePending = null;
+		if (ComparePendingBanner != null)
+		{
+			ComparePendingBanner.Visibility = Visibility.Collapsed;
+		}
+	}
+
+	private async Task HandlePhotoDraggedOutAsync(PageDocument page)
+	{
+		if (Album.IsBusy || Album.IsMulti)
+		{
+			return;
+		}
+		if (_compareActive)
+		{
+			if (CompareViewHost.Contains(page))
+			{
+				Status.Text = "这张照片已经在对比中";
+				return;
+			}
+			if (CompareViewHost.Count >= 9)
+			{
+				Status.Text = "对比最多支持 9 张照片";
+				return;
+			}
+			await CompareViewHost.AddPageAsync(page);
+			CompareViewHost.ApplyTool(Surface.Tool, Surface.InkSettings);
+			CompareViewHost.SetInputEnabled(!Album.IsBusy);
+			Status.Text = $"对比模式 · {CompareViewHost.Count} 张 · 可继续从相册拖入（最多 9 张）";
+			RefreshAnnotationButtons();
+			RefreshInteraction();
+			return;
+		}
+		if (_comparePending == null)
+		{
+			_comparePending = page;
+			ComparePendingText.Text = $"已选择「{page.Title}」（1 / 9），再拖出一张照片开始对比";
+			ComparePendingBanner.Visibility = Visibility.Visible;
+			Status.Text = "对比：再拖入一张照片开始对比（最少 2 张）";
+			return;
+		}
+		if (object.ReferenceEquals(_comparePending, page))
+		{
+			Status.Text = "再拖入一张不同的照片开始对比";
+			return;
+		}
+		PageDocument first = _comparePending;
+		ClearComparePending();
+		await EnterCompareAsync(new PageDocument[2] { first, page });
+	}
+
+	private async Task<bool> EnterCompareAsync(IReadOnlyList<PageDocument> pages)
+	{
+		if (Album.IsBusy || Album.IsMulti || pages.Count < 2 || pages.Count > 9)
+		{
+			return false;
+		}
+		ClearComparePending();
+		CancelTimedShutter();
+		CloseFlyouts();
+		Surface.CancelAnnotationInput();
+		Surface.InkInputEnabled = false;
+		CompareViewHost.Clear();
+		CompareViewHost.Visibility = Visibility.Visible;
+		_compareActive = true;
+		RefreshPanelLayout();
+		foreach (PageDocument page in pages)
+		{
+			if (CompareViewHost.Count >= 9)
+			{
+				break;
+			}
+			await CompareViewHost.AddPageAsync(page);
+		}
+		if (CompareViewHost.Count < 2)
+		{
+			CloseCompare();
+			return false;
+		}
+		CompareViewHost.ApplyTool(Surface.Tool, Surface.InkSettings);
+		CompareViewHost.SetInputEnabled(!Album.IsBusy);
+		Status.Text = $"对比模式 · {CompareViewHost.Count} 张 · 从相册继续拖入可添加（最多 9 张）";
+		RefreshAnnotationButtons();
+		RefreshInteraction();
+		return true;
+	}
+
+	internal void CloseCompare()
+	{
+		if (!_compareActive)
+		{
+			return;
+		}
+		_compareActive = false;
+		CompareViewHost.Clear();
+		CompareViewHost.Visibility = Visibility.Collapsed;
+		Status.Text = string.Empty;
+		RefreshPanelLayout();
+		RefreshAnnotationButtons();
+		RefreshInteraction();
+	}
+
+	internal Task<bool> EnterCompareForTestAsync(params PageDocument[] pages)
+	{
+		return EnterCompareAsync(pages);
+	}
+
+	internal Task HandlePhotoDraggedOutForTestAsync(PageDocument page)
+	{
+		return HandlePhotoDraggedOutAsync(page);
+	}
+
 	private void ReturnLive(object sender, RoutedEventArgs e)
 	{
+		if (_compareActive)
+		{
+			CloseCompare();
+		}
+		ClearComparePending();
 		_loadVersion++;
 		_imageRequests.Cancel();
 		_requestedPage = null;

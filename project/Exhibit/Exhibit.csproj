@@ -14,9 +14,13 @@
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.1.7-dev</Version>
+    <Version>0.1.8-dev</Version>
     <CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS>false</CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="..\native\WangshuInkGpu.dll" Link="WangshuInkGpu.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\native\WangshuInkModeler.dll" Link="WangshuInkModeler.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageReference Include="OpenCvSharp5" Version="5.0.0.20261107" />
@@ -32,6 +36,7 @@
     <Page Remove="App\Album\AlbumView.xaml" />
     <Page Remove="App\Annotations\PalmCalibrationWindow.xaml" />
     <Page Remove="App\Update\UpdateProgressWindow.xaml" />
+    <Page Remove="App\Compare\CompareView.xaml" />
     <Page Remove="App\Assistant\AssistantSettingsView.xaml" />
     <Page Remove="App\Capture\CameraPanel.xaml" />
     <Page Remove="App\Capture\FocusCalibrationWindow.xaml" />
@@ -46,6 +51,7 @@
     <Page Include="App\Album\AlbumView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="album/albumview.xaml" />
     <Page Include="App\Annotations\PalmCalibrationWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="annotations/palmcalibrationwindow.xaml" />
     <Page Include="App\Update\UpdateProgressWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="update/updateprogresswindow.xaml" />
+    <Page Include="App\Compare\CompareView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="compare/compareview.xaml" />
     <Page Include="App\Assistant\AssistantSettingsView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="assistant/assistantsettingsview.xaml" />
     <Page Include="App\Capture\CameraPanel.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/camerapanel.xaml" />
     <Page Include="App\Capture\FocusCalibrationWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/focuscalibrationwindow.xaml" />

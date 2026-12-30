@@ -359,6 +359,20 @@ internal sealed class InkBuilder : IDisposable
 		return new CachedInkStroke(record, Drawing);
 	}
 
+	/// <summary>输出当前应显示的节点序列：稳定前缀 + 渲染尾段（含实时预测与收笔笔锋）。</summary>
+	internal void CopyRenderedNodes(List<InkNode> output)
+	{
+		int stable = Math.Min(_stableStart, _nodes.Count);
+		for (int i = 0; i < stable; i++)
+		{
+			output.Add(_nodes[i]);
+		}
+		for (int i = 0; i < _renderedTail.Length; i++)
+		{
+			output.Add(_renderedTail[i]);
+		}
+	}
+
 	public void Complete(double timeMs)
 	{
 		if (_completed || _finished)
