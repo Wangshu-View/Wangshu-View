@@ -1,0 +1,12 @@
+{
+  "Effects": {
+    "Preset": "Comfortable",
+    "PaperBrightness": 238,
+    "Warmth": 0.4,
+    "InkStrength": 0.18,
+    "BackgroundStrength": 0.85
+  },
+  "Orientation": 1,
+  "MaxEdge": 6000,
+  "MaxPixels": 24000000
+}

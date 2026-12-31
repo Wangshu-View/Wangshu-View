@@ -1,0 +1,59 @@
+<UserControl x:Class="Exhibit.App.Assistant.AssistantSettingsView" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ <UserControl.Resources>
+  <Style x:Key="Note" TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/><Setter Property="FontSize" Value="12"/><Setter Property="Margin" Value="0,5,0,7"/></Style>
+  <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource SmallButton}"><Setter Property="MinHeight" Value="44"/><Setter Property="Margin" Value="0,3,7,3"/></Style>
+ </UserControl.Resources>
+ <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+  <StackPanel>
+   <TextBlock Text="启动与硬件" FontSize="21" FontWeight="SemiBold"/>
+   <TextBlock Text="后台助手可以独立运行。预读启动文件时，摄像头可供其他软件使用。" Style="{StaticResource Note}" Margin="0,7,0,15"/>
+   <Border Style="{StaticResource SettingsCard}"><StackPanel>
+    <ToggleButton x:Name="Frozen" Content="本机使用冰点还原" Style="{StaticResource SettingsSwitch}" Click="Change"/>
+    <StackPanel x:Name="NormalGroup">
+     <ToggleButton x:Name="Preload" Content="登录 Windows 时启动助手并预加载" Style="{StaticResource SettingsSwitch}" Click="Change"/>
+     <TextBlock Text="默认勾选。首次点击「应用启动设置」会登记当前用户的登录启动项并启动助手。关闭预加载后，打开主程序仍可监听实体键。" Style="{StaticResource Note}"/>
+     <Button x:Name="ApplyLogin" Content="应用启动设置" Click="Change" Style="{StaticResource Action}" HorizontalAlignment="Left"/>
+     <TextBlock x:Name="Registration" Style="{StaticResource Note}" TextWrapping="Wrap"/>
+    </StackPanel>
+    <StackPanel x:Name="FrozenGroup" Visibility="Collapsed">
+     <TextBlock Text="用 CI、CW 等工具在用户登录后执行下方命令，或点击「启动助手」。请把程序和 data 放在还原后可保留的分区。" Style="{StaticResource Note}"/>
+     <TextBox x:Name="Command" IsReadOnly="True" TextWrapping="Wrap" Style="{StaticResource TextField}" Margin="0,4"/>
+     <Button Content="复制启动命令" Click="CopyCommand" HorizontalAlignment="Left" Style="{StaticResource Action}"/>
+     <TextBlock Text="外部或手动启动会预读依赖。望舒会移除自己的登录启动项。" Style="{StaticResource Note}"/>
+    </StackPanel>
+    <Border Background="{DynamicResource SelectionBackground}" Padding="11" CornerRadius="6" Margin="0,6">
+     <StackPanel><TextBlock x:Name="Running" FontWeight="SemiBold" Text="正在查询助手"/><TextBlock x:Name="Cache" Style="{StaticResource Note}"/></StackPanel>
+    </Border>
+    <WrapPanel><Button Content="启动助手" Click="StartHelper" Style="{StaticResource Action}"/><Button Content="停止助手" Click="StopHelper" Style="{StaticResource Action}"/></WrapPanel>
+    <TextBlock x:Name="Feedback" TextWrapping="Wrap" Foreground="{DynamicResource AccentVioletText}" Margin="0,5,0,0"/>
+   </StackPanel></Border>
+   <Border Style="{StaticResource SettingsCard}"><StackPanel>
+    <ToggleButton x:Name="Listen" Content="监听希沃 USB 展台" Click="Change" Style="{StaticResource SettingsSwitch}"/>
+    <TextBlock Text="使用展台控制接口读取按键和灯光。若接口被占用，请先检查原厂程序的自动唤起设置。" Style="{StaticResource Note}"/>
+    <TextBlock x:Name="Device" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="Signals" Style="{StaticResource Note}"/>
+    <StackPanel x:Name="Hardware">
+     <ToggleButton x:Name="AutoLight" Content="连接或开盖时自动开启补光灯" Click="Change" Style="{StaticResource SettingsSwitch}"/>
+     <TextBlock Text="默认开启，亮度 50。手动关灯后，本次使用保持关闭，重新连接或开盖时再亮起。" Style="{StaticResource Note}"/>
+     <WrapPanel x:Name="LampControls" IsEnabled="False">
+      <Button Content="开灯" Click="SetLamp" Tag="light-on" Style="{StaticResource Action}"/>
+      <Button Content="关灯" Click="SetLamp" Tag="light-off" Style="{StaticResource Action}"/>
+     </WrapPanel>
+     <TextBlock x:Name="LampResult" Style="{StaticResource Note}"/>
+     <ToggleButton x:Name="OpenOnCover" Content="开盖时打开望舒展台" Click="Change" Style="{StaticResource SettingsSwitch}"/>
+     <TextBlock Text="实体按键" FontWeight="SemiBold" Margin="0,12,0,0"/>
+     <TextBlock Text="默认 3 号键打开望舒，1 号键拍摄。不同型号的键位可能有差异，按键后可对照上方编号调整。快门和翻页仅在望舒前台生效。" Style="{StaticResource Note}"/>
+     <StackPanel x:Name="Keys"/>
+    </StackPanel>
+   </StackPanel></Border>
+   <Border Style="{StaticResource SettingsCard}"><StackPanel>
+    <TextBlock Text="翻盖启动冲突" FontWeight="SemiBold"/>
+    <TextBlock Text="选择希沃视频展台的主程序。接入展台或开盖后 6 秒内，对指定路径新开的窗口请求正常关闭一次。已打开的窗口保留，应用可以拒绝关闭。" Style="{StaticResource Note}"/>
+    <Button Content="选择希沃程序…" Click="ChooseCamera" Style="{StaticResource Action}" HorizontalAlignment="Left"/>
+    <TextBlock x:Name="PathLabel" Style="{StaticResource Note}"/>
+    <ToggleButton x:Name="Suppress" Content="关闭自动弹出的希沃窗口" Click="Change" Style="{StaticResource SettingsSwitch}"/>
+    <TextBlock x:Name="Conflict" Style="{StaticResource Note}"/>
+   </StackPanel></Border>
+  </StackPanel>
+ </ScrollViewer>
+</UserControl>

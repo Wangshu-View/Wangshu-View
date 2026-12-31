@@ -1,0 +1,6 @@
+﻿望舒展台 · 本地开发工作区快照
+2026-12-31，工程版本字段 0.1.6。与 GitHub v0.1.8-dev 标签源码分开保存。
+Windows x64，安装 .NET 10 SDK，第一次还原需连接 NuGet。在解压后的本文件夹中执行：
+dotnet publish src/Exhibit.App -c Release -r win-x64 --self-contained true -o artifacts/camera-preview
+主入口 artifacts/camera-preview/Exhibit.exe。项目包含两个扫描模型、批注本地库、VC++ 运行库和相应来源及许可材料。
+此包省略本地 SDK、历史构建、用户数据、日志、设备逆向目录及 U 盘部署脚本。第三方资源的许可见各组件目录。

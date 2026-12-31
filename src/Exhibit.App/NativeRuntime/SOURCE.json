@@ -1,0 +1,72 @@
+{
+  "Source": "https://aka.ms/vc14/vc_redist.x64.exe",
+  "OfficialDocumentation": "https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist",
+  "RedistVersion": "14.52.37029.0",
+  "RedistSHA256": "9C02C9ED120F671B900E6B9471D890E3B2414117A7E53F4AE2E855466FA2B7C9",
+  "Extraction": "Signed official Burn bundle -> embedded x64 minimum runtime CAB; no system install",
+  "Files": [
+    {
+      "File": "concrt140.dll",
+      "Bytes": 368064,
+      "SHA256": "8EFDA0374A4B4DF975FEEEFBEA3D86CAFDD36802A0144C3D261295BD268071C7",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "msvcp140.dll",
+      "Bytes": 652136,
+      "SHA256": "59D325227321D52B9A523EA401CE6787A5D59F78229A0FF3A6F124E5D3445685",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "msvcp140_1.dll",
+      "Bytes": 35696,
+      "SHA256": "1C6522F4D005539109AA040F063659704BFDA94A224142F50942573CFBCF7EC9",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "msvcp140_2.dll",
+      "Bytes": 271800,
+      "SHA256": "56318C983ACC3914F8523BE61F6B1F1C91E6C1AE4B6C531169882AA59BAAEC6B",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "msvcp140_atomic_wait.dll",
+      "Bytes": 58736,
+      "SHA256": "8B10C6BD4C3C427CE7C8BE96EF0FEF0F8187BC236962BE62A03CAEF834B37DCD",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "msvcp140_codecvt_ids.dll",
+      "Bytes": 31080,
+      "SHA256": "695DBB4921CC1536429D238488CBEE73581357A2FA05BB5C87B0F6AE48EFCACA",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "vcruntime140.dll",
+      "Bytes": 176488,
+      "SHA256": "EB1EE979BF02324712346E5BDBFC59C785388BC50D18CC2688AAE4B0734915A0",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "vcruntime140_1.dll",
+      "Bytes": 50544,
+      "SHA256": "A14B4A42A2C6DF04D6D53A8340816023D953406F7F3D94996C7CAB30C414FF63",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    },
+    {
+      "File": "vcruntime140_threads.dll",
+      "Bytes": 38840,
+      "SHA256": "44A0A0B925242699F2B31BF40A43B54AB3513584DFE7869521D1983E40EA1F06",
+      "Version": "14.52.37029.0",
+      "Signer": "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF><StartupObject>Exhibit.App.Program</StartupObject>
+    <Version>0.1.6</Version><InformationalVersion>0.1.6-sound-refresh</InformationalVersion>
+    <ApplicationIcon>Assets/Wangshu.ico</ApplicationIcon><AssemblyTitle>望舒展台</AssemblyTitle><Product>望舒展台 · Wangshu View</Product><Description>望舒展台 / Wangshu View</Description><AssemblyName>Exhibit</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Exhibit.Core/Exhibit.Core.csproj" /><ProjectReference Include="../Exhibit.Scanning/Exhibit.Scanning.csproj"/></ItemGroup>
+  <ItemGroup><Resource Include="Assets/Wangshu.ico"/><Resource Include="Assets/Wangshu.png"/></ItemGroup>
+  <ItemGroup><Content Include="Assets/Audio/NOTICE.md" CopyToOutputDirectory="PreserveNewest" TargetPath="THIRD-PARTY-AUDIO.txt"/></ItemGroup>
+  <ItemGroup>
+    <Content Include="Annotations/Native/win-x64/WangshuInkModeler.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="WangshuInkModeler.dll"/>
+    <Content Include="Annotations/Native/NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="THIRD-PARTY-INK.txt"/>
+    <Content Include="NativeRuntime/win-x64/*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)"/>
+    <Content Include="NativeRuntime/SOURCE.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="VC-RUNTIME-SOURCE.json"/>
+    <Content Include="Diagnostics/CollectDiagnostics.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="生成诊断包.cmd"/>
+  </ItemGroup>
+</Project>

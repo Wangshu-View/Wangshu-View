@@ -1,0 +1,11 @@
+using Microsoft.Diagnostics.Tracing;
+using System.Text.Json;
+var collections=new Dictionary<string,int>();
+var events=new Dictionary<string,int>();
+var pauses=new List<double>();double suspended=0;
+using var source=new EventPipeEventSource(args[0]);
+source.Clr.GCStart+=data=>{var key=$"Gen{data.Depth}/{data.Reason}/{data.Type}";collections[key]=collections.GetValueOrDefault(key)+1;};
+source.Clr.GCSuspendEEStart+=data=>suspended=data.TimeStampRelativeMSec;
+source.Clr.GCRestartEEStop+=data=>pauses.Add(data.TimeStampRelativeMSec-suspended);
+source.Process();
+Console.WriteLine(JsonSerializer.Serialize(new {Collections=collections,TotalPauseMs=pauses.Sum(),MaxPauseMs=pauses.DefaultIfEmpty().Max(),Pauses=pauses.Count},new JsonSerializerOptions{WriteIndented=true}));

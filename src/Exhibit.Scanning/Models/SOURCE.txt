@@ -1,0 +1,10 @@
+DocAligner LCNet100 heatmap model, local development/test integration.
+Upstream: https://github.com/DocsaidLab/DocAligner
+Source commit: 3275b0f07f8e99d8c01cb0774dea2549be1416b6
+Download ID recorded in upstream heatmap_reg/infer.py: 1IlbLPkCv-TdaBLOPh_4J97P1_KHYYJ7a
+Filename: lcnet100_h_e_bifpn_256_fp32.onnx
+Bytes: 4767987
+SHA256: F4117B786E3A18470F3865C93F3C2BD69D9B998EDD60F385574A5C665E79594E
+DocAligner-LICENSE.txt is the upstream repository license, not a separate verified model-weight license.
+Redistribution/license audit and school-machine compatibility validation remain pending.
+Capybara helper semantics checked against commit 85a0d2638f895b39f82965b137320c8aa92c517b.

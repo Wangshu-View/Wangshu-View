@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><PlatformTarget>x64</PlatformTarget><RestorePackagesWithLockFile>true</RestorePackagesWithLockFile></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Exhibit.Scanning/Exhibit.Scanning.csproj" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.32.0]" />
+  </ItemGroup>
+</Project>

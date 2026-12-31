@@ -1,0 +1,59 @@
+<Window x:Class="Exhibit.App.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:Exhibit.App.Controls" xmlns:capture="clr-namespace:Exhibit.App.Capture" xmlns:prefs="clr-namespace:Exhibit.App.Preferences" xmlns:scan="clr-namespace:Exhibit.App.Scanning" Title="设置 · 望舒展台" Icon="Assets/Wangshu.ico" Width="800" Height="620" MinWidth="620" MinHeight="440" WindowStartupLocation="CenterOwner" Background="{DynamicResource SurfaceBackground}" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" Foreground="{DynamicResource TextPrimary}">
+ <Window.Resources>
+  <Style x:Key="SettingsHeading" TargetType="TextBlock"><Setter Property="FontSize" Value="21"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+  <Style x:Key="SettingsIntro" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,7,0,18"/></Style>
+ </Window.Resources>
+ <Grid Margin="18"><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
+  <Border Background="{DynamicResource PanelBackground}" CornerRadius="9" Padding="12"><StackPanel>
+   <TextBlock Text="设置" FontSize="21" FontWeight="SemiBold" Margin="4,4,0,4"/>
+   <TextBlock Text="望舒展台" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="4,0,0,17"/>
+   <ListBox x:Name="Groups" SelectionChanged="GroupChanged" SelectedIndex="0" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource SettingsNavigation}">
+    <ListBoxItem Content="存储" Tag="Folder"/><ListBoxItem Content="相册" Tag="Album"/><ListBoxItem Content="扫描算法" Tag="Scan"/><ListBoxItem Content="摄像头" Tag="Camera"/><ListBoxItem Content="外观与音效" Tag="Palette"/><ListBoxItem Content="启动与硬件" Tag="Device"/><ListBoxItem Content="关于" Tag="Info"/>
+   </ListBox>
+  </StackPanel></Border>
+  <Grid Grid.Column="2" Margin="0,8"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <ScrollViewer x:Name="StorageSection" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
+    <TextBlock Text="存储" Style="{StaticResource SettingsHeading}"/><TextBlock Text="照片按日期自动整理，保留原始画质。" Style="{StaticResource SettingsIntro}"/>
+    <Border Style="{StaticResource SettingsCard}"><StackPanel>
+     <DockPanel Margin="0,0,0,8"><c:LineIcon Kind="Folder" Width="18" Height="18" Margin="0,0,8,0" Foreground="{DynamicResource AccentVioletText}"/><TextBlock Text="照片保存位置" FontWeight="SemiBold"/></DockPanel>
+     <TextBox x:Name="StoragePath" IsReadOnly="True" TextWrapping="Wrap" Style="{StaticResource TextField}" Margin="0,0,0,6"/>
+     <StackPanel Orientation="Horizontal"><Button Content="更改位置" c:ButtonGlyph.Icon="Folder" Click="ChooseFolder" Style="{StaticResource SmallButton}" MinHeight="44"/><Button Content="打开文件夹" c:ButtonGlyph.Icon="OpenFolder" Click="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44"/></StackPanel>
+     <TextBlock Text="更改后用于新照片，已有文件保留在原位置。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,4,0,0"/>
+    </StackPanel></Border>
+    <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}"><StackPanel>
+     <TextBlock Text="自动归档" FontWeight="SemiBold"/><TextBlock Text="每月一个文件夹，每天一个子文件夹。" Margin="0,8,0,0" TextWrapping="Wrap"/><TextBlock Text="例如：2026.11 / 2026.11.14 / 09-15-30.png" Margin="0,7,0,0" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap"/><TextBlock Text="同一秒内多次拍照会追加序号，避免覆盖。" Margin="0,7,0,0" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
+    </StackPanel></Border>
+   </StackPanel></ScrollViewer>
+   <ScrollViewer x:Name="AlbumSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
+    <TextBlock Text="相册" Style="{StaticResource SettingsHeading}"/><TextBlock Text="设置缩略图清晰度和历史照片恢复范围。" Style="{StaticResource SettingsIntro}"/>
+    <Border Style="{StaticResource SettingsCard}">
+     <ToggleButton x:Name="SharpAlbumToggle" Style="{StaticResource SettingsSwitch}" Checked="SharpAlbumChanged" Unchecked="SharpAlbumChanged" AutomationProperties.Name="高清缩略图">
+      <StackPanel><TextBlock Text="高清缩略图" FontWeight="SemiBold"/><TextBlock Text="照片有足够像素时显示更清晰。旧电脑上可关闭。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,6,0,0"/></StackPanel>
+     </ToggleButton>
+    </Border>
+    <Border Style="{StaticResource SettingsCard}"><StackPanel>
+     <TextBlock Text="启动时恢复" FontWeight="SemiBold" Margin="0,0,0,9"/>
+     <ComboBox x:Name="StartupScope" Style="{StaticResource Field}" SelectionChanged="ScopeChanged"><ComboBoxItem Content="不恢复历史照片"/><ComboBoxItem Content="只恢复当天照片"/><ComboBoxItem Content="恢复最近照片（最多200张）"/><ComboBoxItem Content="只恢复当前课程（等待ClassIsland联动）" IsEnabled="False"/></ComboBox>
+     <TextBlock Text="下次启动生效，不删除任何照片；本次新拍照片仍正常加入相册。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,9,0,0"/>
+    </StackPanel></Border>
+   </StackPanel></ScrollViewer>
+   <scan:ScanSettingsView x:Name="ScanningSection" Visibility="Collapsed"/>
+   <ScrollViewer x:Name="CameraSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
+    <TextBlock Text="摄像头默认设置" Style="{StaticResource SettingsHeading}"/><TextBlock Text="启动时使用上次选择的设备与参数。" Style="{StaticResource SettingsIntro}"/>
+    <Border Style="{StaticResource SettingsCard}"><capture:CameraPanel x:Name="CameraDefaults"/></Border>
+    <Border Style="{StaticResource SettingsCard}"><StackPanel><TextBlock Text="连接诊断" FontWeight="SemiBold"/><TextBlock Text="连接成功以收到有效帧为准。诊断包含设备、原生档位、采集路径及错误码。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,9,0,6"/><Button Content="打开诊断文件夹" c:ButtonGlyph.Icon="OpenFolder" Click="OpenDiagnostics" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left"/></StackPanel></Border>
+   </StackPanel></ScrollViewer>
+   <prefs:AppearanceSettingsView x:Name="AppearanceSection" Visibility="Collapsed"/>
+   <ContentControl x:Name="HelperSection" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+   <ScrollViewer x:Name="AboutSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
+    <TextBlock Text="关于" Style="{StaticResource SettingsHeading}"/><TextBlock Text="一款为课堂展示而设计的展台。" Style="{StaticResource SettingsIntro}"/>
+    <Border Style="{StaticResource SettingsCard}"><StackPanel>
+     <DockPanel><Image x:Name="AboutLogo" Source="Assets/Wangshu.png" Width="144" Height="144" RenderOptions.BitmapScalingMode="HighQuality" DockPanel.Dock="Left" Margin="0,0,24,0"/><StackPanel VerticalAlignment="Center"><TextBlock Text="望舒展台" FontSize="20" FontWeight="SemiBold"/><TextBlock x:Name="AboutVersion" Text="Wangshu View" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0"/></StackPanel></DockPanel>
+     <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="0,18"/>
+     <TextBlock Text="实况采集 · 拍照讲解 · 有限画布" TextWrapping="Wrap"/><TextBlock Text="课堂里的每一页，都清楚从容。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,9,0,0"/>
+    </StackPanel></Border>
+   </StackPanel></ScrollViewer>
+   <DockPanel Grid.Row="1" Margin="0,6,0,0"><Button Content="关闭" c:ButtonGlyph.Icon="Check" ToolTip="设置会自动保存" Click="Done" Style="{StaticResource SmallButton}" Background="{DynamicResource DockActionBackground}" MinWidth="84" MinHeight="44" DockPanel.Dock="Right"/><TextBlock Text="设置会自动保存" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center"/></DockPanel>
+  </Grid>
+ </Grid>
+</Window>
