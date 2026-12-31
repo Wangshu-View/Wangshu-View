@@ -19,6 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="..\native\WangshuInkGpu.dll" Link="WangshuInkGpu.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\native\WSDrawDx.dll" Link="WSDrawDx.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\native\WangshuInkModeler.dll" Link="WangshuInkModeler.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

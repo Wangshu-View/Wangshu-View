@@ -13,6 +13,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
 using Exhibit.App.Audio;
+using Exhibit.App.Canvas.Dx;
 using Exhibit.App.Capture;
 using Exhibit.App.Diagnostics;
 using Exhibit.App.Preferences;
@@ -117,6 +118,159 @@ public partial class App : Application
 				Environment.ExitCode = 1;
 			}
 			Shutdown();
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-input")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawInputChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-live")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawLiveChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-gesture")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawGestureChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-page")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawPageChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-airspace")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawAirspaceChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-compare")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawCompareChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-main")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawMainChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-check")
+		{
+			// 延迟到消息循环启动之后再建窗口：HwndHost 需要在正常的 Application.Run 消息泵中构建子窗口。
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
 			return;
 		}
 		if (args != null && args.Length == 2 && args[0] == "--update-ui-path")

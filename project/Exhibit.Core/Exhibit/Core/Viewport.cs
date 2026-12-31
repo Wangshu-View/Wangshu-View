@@ -85,6 +85,17 @@ public sealed class Viewport
 		}
 	}
 
+	/// <summary>外部（原生画布手势/滚轮）同步视图：直接设置缩放与偏移。</summary>
+	public void SetView(double scale, PointD offset)
+	{
+		if (Positive(scale) && Finite(offset))
+		{
+			Scale = Math.Clamp(scale, MinimumScale, MaxScale);
+			Offset = offset;
+			IsFitted = false;
+		}
+	}
+
 	public void Constrain(double contentWidth, double contentHeight, double width, double height)
 	{
 		if (Positive(contentWidth) && Positive(contentHeight) && Positive(width) && Positive(height))

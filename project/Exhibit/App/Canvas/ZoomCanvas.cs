@@ -188,6 +188,109 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool _inkPanning;
 
+	// 阶段② 单页集成：DX 覆盖层接管渲染与输入期间，旧墨迹层/实时矢量停用，避免重复烘焙与双份输入
+	private bool _dxOverlayActive;
+
+	internal bool DxOverlayActive => _dxOverlayActive;
+
+	internal CanvasPage CurrentPage => _page;
+
+	internal BitmapSource? CurrentImage => _image;
+
+	internal int CurrentImageRotation => _imageRotation;
+
+	internal bool IsLivePlaceholder => _livePlaceholder;
+
+	internal Matrix CanvasViewMatrix => _viewTransform.Matrix;
+
+	internal uint PaperArgb
+	{
+		get
+		{
+			try
+			{
+				if (Application.Current.FindResource((object)"CanvasSurface") is SolidColorBrush solid)
+				{
+					Color c = solid.Color;
+					return 0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+				}
+			}
+			catch (Exception)
+			{
+			}
+			return 0xFFFFFFFFu;
+		}
+	}
+
+	internal uint BackdropArgb
+	{
+		get
+		{
+			try
+			{
+				if (Application.Current.FindResource((object)"CanvasBackground") is SolidColorBrush solid)
+				{
+					Color c = solid.Color;
+					return 0xFF000000u | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+				}
+			}
+			catch (Exception)
+			{
+			}
+			return 0xFF1B2030u;
+		}
+	}
+
+	/// <summary>DX 覆盖层开关：开启时停用托管墨迹层与 WPF 实时矢量层，关闭时重新绑定并整层重烘焙。</summary>
+	internal void SetDxOverlayActive(bool active)
+	{
+		if (_dxOverlayActive == active)
+		{
+			return;
+		}
+		_dxOverlayActive = active;
+		if (active)
+		{
+			_inkViewTimer?.Stop();
+			CancelAnnotationInput();
+			_lastMouse = null;
+			ReleaseMouseCapture();
+			TouchDevice[] array = TouchesCaptured.ToArray();
+			for (int i = 0; i < array.Length; i++)
+			{
+				array[i].Capture((IInputElement)null);
+			}
+			_touches.Clear();
+			_liveInk.RenderOpen().Close();
+			_eraserCursor.RenderOpen().Close();
+		}
+		else
+		{
+			if (_annotationDocument != null)
+			{
+				_inkLayer.Attach(_boundStrokes, new Rect(0.0, 0.0, _page.Width, _page.Height));
+				_inkLayer.Flush();
+				NotifyInkLayerView();
+			}
+		}
+		InvalidateVisual();
+	}
+
+	/// <summary>原生画布手势/滚轮改视图后同步回 ZoomCanvas（传入 画布坐标→控件 DIP 的缩放平移矩阵）。</summary>
+	internal void ApplyExternalView(Matrix m)
+	{
+		if (Math.Abs(m.M12) > 1e-9 || Math.Abs(m.M21) > 1e-9)
+		{
+			return;
+		}
+		if (!(m.M11 > 0.0) || !(m.M22 > 0.0))
+		{
+			return;
+		}
+		_page.View.SetView(m.M11, new PointD(m.OffsetX, m.OffsetY));
+		Changed();
+	}
+
 	private Viewport View => _page.View;
 
 	public bool IsWaitingForCamera => (bool)GetValue(IsWaitingForCameraProperty);
@@ -457,6 +560,10 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private void NotifyInkLayerView()
 	{
+		if (_dxOverlayActive)
+		{
+			return;
+		}
 		Matrix view = _viewTransform.Matrix;
 		bool matrixChanged = view != _lastInkNotifyView;
 		_lastInkNotifyView = view;
@@ -1031,14 +1138,20 @@ public sealed class ZoomCanvas : FrameworkElement
 		}
 		_annotationDocument = document;
 		_boundStrokes = document?.Strokes;
-		_inkLayer.Attach(_boundStrokes, new Rect(0.0, 0.0, _page.Width, _page.Height));
+		if (!_dxOverlayActive)
+		{
+			_inkLayer.Attach(_boundStrokes, new Rect(0.0, 0.0, _page.Width, _page.Height));
+		}
 		if (document != null)
 		{
 			document.Changed += InkDocumentChanged;
 			_boundStrokes!.StrokesChanged += InkStrokesChanged;
 		}
 		// 切换文档时整层烘焙一次（同步，保证绑定后立即可见）。
-		_inkLayer.Flush();
+		if (!_dxOverlayActive)
+		{
+			_inkLayer.Flush();
+		}
 		RefreshInkCursor();
 		AnnotationStateChanged?.Invoke();
 	}
@@ -1050,6 +1163,10 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private void InkStrokesChanged(object? sender, StrokeCollectionChangedEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			return; // DX 覆盖层自己同步墨迹
+		}
 		bool onlyAdds = e.Removed.Count == 0;
 		if (onlyAdds)
 		{

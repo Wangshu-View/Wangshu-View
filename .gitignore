@@ -4,3 +4,7 @@ obj/
 *.user
 *.suo
 __pycache__/
+
+project/native/wsdraw/*.obj
+project/native/WSDrawDx.lib
+project/native/WSDrawDx.exp

@@ -29,6 +29,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Exhibit.App.Canvas.Dx;
 using Exhibit.App.Album;
 using Exhibit.App.Annotations;
 using Exhibit.App.Assistant;
@@ -7827,12 +7828,130 @@ public partial class MainWindow : Window, IComponentConnector
 		}
 	}
 
+	private WsDrawZoomHost? _dxZoom;
+
+	private WsDrawCompareHost? _dxCompare;
+
+	private CompareChromeLayer? _dxCompareChrome;
+
+	private WsDrawAirspacePopup? _dxPopup;
+
+	private bool _dxPopupSingle;
+
+	private bool _dxPopupCompare;
+
+	internal WsDrawZoomHost? DxOverlayHost => _dxZoom;
+
+	internal WsDrawCompareHost? DxCompareHost => _dxCompare;
+
+	internal CompareChromeLayer? DxCompareChrome => _dxCompareChrome;
+
+	internal bool DxOverlayActiveForTest => _dxZoom?.IsActive == true;
+
+	internal bool DxCompareActiveForTest => _dxCompare?.IsActive == true;
+
+	internal bool DxPopupActiveForTest => _dxPopup?.IsActive == true;
+
+	internal WsDrawAirspacePopup? DxPopupForTest => _dxPopup;
+
+	/// <summary>单页/对比两处 DX 接管共用同一个透明浮层窗口：任一接管即开启；对比接管时附加窗格隔框/角标/标题条层。</summary>
+	private void RefreshDxPopup()
+	{
+		try
+		{
+			WsDrawAirspacePopup? popup = _dxPopup;
+			if (popup == null)
+			{
+				return;
+			}
+			if (_dxPopupCompare)
+			{
+				_dxCompareChrome?.SetActive(true);
+				popup.ExtraLayout = delegate
+				{
+					_dxCompareChrome?.Update();
+				};
+				popup.SetExtra(_dxCompareChrome, CompareViewHost.PaneGridElement);
+			}
+			else
+			{
+				popup.ExtraLayout = null;
+				popup.SetExtra(null, null);
+				_dxCompareChrome?.SetActive(false);
+			}
+			bool any = _dxPopupSingle || _dxPopupCompare;
+			popup.SetActive(any);
+			if (any)
+			{
+				popup.ForcePlaceNow();
+			}
+		}
+		catch (Exception)
+		{
+		}
+	}
+
+	/// <summary>阶段② D5：仅当 WS_INK_DX=1 时给单页画布与对比区挂 DX 覆盖层（默认完全关闭，不改变正式路径）。</summary>
+	private void InitializeDxOverlay()
+	{
+		try
+		{
+			if (!WsDrawCanvasHost.IsExperimentEnabled)
+			{
+				return;
+			}
+			_dxZoom = new WsDrawZoomHost();
+			HostLayout.Children.Insert(1, _dxZoom);
+			_dxPopup = new WsDrawAirspacePopup(this, HostLayout, InterfaceLayer);
+			_dxPopup.KeyForwarded = delegate(KeyEventArgs e)
+			{
+				OnKeyDown(this, e);
+			};
+			_dxZoom.ActiveChanged += delegate(bool on)
+			{
+				// DX 接管时把浮层搬进透明 Popup（解决子窗口空气域遮挡）；回退时搬回原层级
+				_dxPopupSingle = on;
+				RefreshDxPopup();
+			};
+			_dxZoom.Attach(Surface);
+
+			_dxCompare = new WsDrawCompareHost();
+			_dxCompareChrome = new CompareChromeLayer(CompareViewHost);
+			CompareViewHost.InstallDxOverlay(_dxCompare);
+			_dxCompare.ActiveChanged += delegate(bool on)
+			{
+				_dxPopupCompare = on;
+				RefreshDxPopup();
+			};
+			_dxCompare.Attach(CompareViewHost);
+
+			Closed += delegate
+			{
+				try
+				{
+					_dxPopup?.Dispose();
+				}
+				catch (Exception)
+				{
+				}
+				_dxZoom?.Detach();
+				_dxCompare?.Detach();
+			};
+		}
+		catch (Exception)
+		{
+			_dxZoom = null;
+			_dxCompare = null;
+		}
+	}
+
 	public MainWindow(bool initializeCamera = true)
 	{
 		MainWindow mainWindow = this;
 		InitializeComponent();
 		InitializeInterfaceScale();
 		InitializeAnnotations();
+		InitializeDxOverlay();
 		CompareViewHost.Store = _annotationStore;
 		CompareViewHost.RotationProvider = (BitmapSource bitmap) => PreviewRotation(bitmap.PixelWidth, bitmap.PixelHeight);
 		CompareViewHost.ExitRequested += delegate

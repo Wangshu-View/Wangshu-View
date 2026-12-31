@@ -75,6 +75,78 @@ public partial class CompareView : UserControl
 		return index >= 0 && index < _panes.Count && _panes[index].Ready;
 	}
 
+	/// <summary>窗格网格容器（对比模式 DX 覆盖层与浮层对齐用）。</summary>
+	internal Panel PaneGridElement => PaneGrid;
+
+	/// <summary>当前激活窗格序号，未选中为 -1。</summary>
+	internal int ActiveIndex => _active == null ? -1 : _panes.IndexOf(_active);
+
+	/// <summary>激活窗格变化通知（供 DX 浮层高亮框刷新）。</summary>
+	internal event Action? ActivePaneChanged;
+
+	/// <summary>窗格数量或组成变化通知（供 DX 浮层重建隔框/角标）。</summary>
+	internal event Action? PanesChanged;
+
+	/// <summary>第 index 个窗格 ZoomCanvas 相对 PaneGrid 的 DIP 矩形。</summary>
+	internal Rect CanvasBoundsAt(int index)
+	{
+		if (index < 0 || index >= _panes.Count)
+		{
+			return Rect.Empty;
+		}
+		ZoomCanvas c = _panes[index].Canvas;
+		if (c.ActualWidth <= 0.0 || c.ActualHeight <= 0.0)
+		{
+			return Rect.Empty;
+		}
+		Point o = c.TransformToVisual(PaneGrid).Transform(new Point(0.0, 0.0));
+		return new Rect(o.X, o.Y, c.ActualWidth, c.ActualHeight);
+	}
+
+	/// <summary>第 index 个窗格外框（含 2px 激活描边）相对 PaneGrid 的 DIP 矩形。</summary>
+	internal Rect PaneFrameBounds(int index)
+	{
+		if (index < 0 || index >= _panes.Count)
+		{
+			return Rect.Empty;
+		}
+		Border f = _panes[index].Frame;
+		if (f.ActualWidth <= 0.0 || f.ActualHeight <= 0.0)
+		{
+			return Rect.Empty;
+		}
+		Point o = f.TransformToVisual(PaneGrid).Transform(new Point(0.0, 0.0));
+		return new Rect(o.X, o.Y, f.ActualWidth, f.ActualHeight);
+	}
+
+	internal string PaneTitleAt(int index)
+	{
+		return index >= 0 && index < _panes.Count ? _panes[index].Document.Title : "";
+	}
+
+	/// <summary>按序号激活窗格（DX 输入命中窗格时调用，等价于点击其外框）。</summary>
+	internal void SetActivePaneAt(int index)
+	{
+		if (index >= 0 && index < _panes.Count)
+		{
+			SetActivePane(_panes[index]);
+		}
+	}
+
+	/// <summary>把对比模式 DX 覆盖层插入根网格（位于窗格网格之上、顶部标题条之下），并与 PaneGrid 对齐。</summary>
+	internal void InstallDxOverlay(FrameworkElement host)
+	{
+		if (host.Parent != null)
+		{
+			return;
+		}
+		Grid root = (Grid)Content;
+		host.HorizontalAlignment = HorizontalAlignment.Stretch;
+		host.VerticalAlignment = VerticalAlignment.Stretch;
+		host.Margin = PaneGrid.Margin;
+		root.Children.Insert(1, host);
+	}
+
 	internal int GridRows => PaneGrid.RowDefinitions.Count;
 
 	internal int GridColumns => PaneGrid.ColumnDefinitions.Count;
@@ -282,6 +354,7 @@ public partial class CompareView : UserControl
 			}
 		}
 		HeaderText.Text = $"对比 · {count} / 9 张";
+		PanesChanged?.Invoke();
 	}
 
 	private void SetActivePane(Pane pane, bool notify = true)
@@ -296,6 +369,7 @@ public partial class CompareView : UserControl
 		}
 		_active = pane;
 		pane.Frame.BorderBrush = (Brush)FindResource("AccentViolet");
+		ActivePaneChanged?.Invoke();
 		if (notify)
 		{
 			StateChanged?.Invoke();
