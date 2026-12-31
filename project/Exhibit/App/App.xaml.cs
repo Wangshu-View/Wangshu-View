@@ -215,6 +215,25 @@ public partial class App : Application
 			}));
 			return;
 		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-livemode")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawLiveModeChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
 		if (args != null && args.Length == 2 && args[0] == "--wsdraw-compare")
 		{
 			string wsReport = args[1];

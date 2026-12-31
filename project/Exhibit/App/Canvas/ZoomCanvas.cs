@@ -89,6 +89,8 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool _livePlaceholder = true;
 
+	private long _frameVersion;
+
 	private static readonly DependencyPropertyKey IsWaitingForCameraPropertyKey = DependencyProperty.RegisterReadOnly("IsWaitingForCamera", typeof(bool), typeof(ZoomCanvas), new PropertyMetadata((object)true));
 
 	public static readonly DependencyProperty IsWaitingForCameraProperty = IsWaitingForCameraPropertyKey.DependencyProperty;
@@ -200,6 +202,9 @@ public sealed class ZoomCanvas : FrameworkElement
 	internal int CurrentImageRotation => _imageRotation;
 
 	internal bool IsLivePlaceholder => _livePlaceholder;
+
+	/// <summary>实况帧版本：每次 UpdateLiveFrame 递增（同一 WriteableBitmap 原地更新也能被覆盖层感知）。</summary>
+	internal long LiveFrameVersion => _frameVersion;
 
 	internal Matrix CanvasViewMatrix => _viewTransform.Matrix;
 
@@ -495,6 +500,7 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	public void UpdateLiveFrame(BitmapSource frame)
 	{
+		_frameVersion++;
 		if (_image != frame || _livePlaceholder)
 		{
 			_image = frame;

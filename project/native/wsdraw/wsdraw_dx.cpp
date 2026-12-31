@@ -2546,6 +2546,19 @@ __declspec(dllexport) int __stdcall wsd_device_lost(void* handle) {
 	return (c && c->deviceLost.load()) ? 1 : 0;
 }
 
+// 诊断：场景状态 out[0]=sceneMode out[1]=sceneFlags out[2]=paperArgb out[3]=bgW out[4]=bgH
+__declspec(dllexport) int __stdcall wsd_scene_state(void* handle, double* out, int count) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c || !out || count < 5) return 0;
+	std::lock_guard<std::mutex> lk(c->mtx);
+	out[0] = c->sceneMode ? 1.0 : 0.0;
+	out[1] = (double)c->sceneFlags;
+	out[2] = (double)c->scenePaperArgb;
+	out[3] = (double)c->bgW;
+	out[4] = (double)c->bgH;
+	return 1;
+}
+
 __declspec(dllexport) void __stdcall wsd_set_crosshair(void* handle, int on) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;

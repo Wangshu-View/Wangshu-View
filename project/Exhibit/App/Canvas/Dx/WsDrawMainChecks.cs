@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
 
@@ -51,6 +52,29 @@ internal static class WsDrawMainChecks
 		public int Bottom;
 	}
 
+	private static int CountColorful(byte[] bgra)
+	{
+		int n = 0;
+		for (int i = 0; i + 3 < bgra.Length; i += 16)
+		{
+			int b = bgra[i], g = bgra[i + 1], r = bgra[i + 2];
+			if (Math.Abs(r - 27) + Math.Abs(g - 32) + Math.Abs(b - 48) > 40)
+			{
+				n++;
+			}
+		}
+		return n;
+	}
+
+	private static void SavePng(byte[] bgra, int w, int h, string path)
+	{
+		BitmapSource src = BitmapSource.Create(w, h, 96.0, 96.0, PixelFormats.Bgra32, null, bgra, w * 4);
+		PngBitmapEncoder enc = new PngBitmapEncoder();
+		enc.Frames.Add(BitmapFrame.Create(src));
+		using System.IO.FileStream fs = new System.IO.FileStream(path, System.IO.FileMode.Create, System.IO.FileAccess.Write);
+		enc.Save(fs);
+	}
+
 	private static string Describe(IntPtr hwnd)
 	{
 		StringBuilder cls = new StringBuilder(128);
@@ -83,6 +107,10 @@ internal static class WsDrawMainChecks
 		int liveClean = 0;
 		bool fallback = false;
 		bool eraserStays = false;
+		bool eraserSceneOk = false;
+		int colorfulBefore = -1;
+		int colorfulAfter = -1;
+		string geo = "";
 		bool fallbackLayerBack = false;
 		bool reactivated = false;
 		bool popupAgain = false;
@@ -187,10 +215,36 @@ internal static class WsDrawMainChecks
 			liveClean = (ls.Instances == 0 && !ls.Finished) ? 1 : 0;
 			strokeCommitted = strokesAfter == strokesBefore + 1 && host.Commits >= 1 && liveClean == 1;
 
-			// 4a) 切橡皮：橡皮已原生化（仍由 DX 接管、浮层保持）
+			// 4a) 切橡皮：橡皮已原生化（仍由 DX 接管、浮层保持，画面场景不丢失）
+			window.SetFullScreen(true);
+			await Task.Delay(700);
+			{
+				double[] st0 = host.GetStats();
+				int cw0 = (int)st0[4], ch0 = (int)st0[5];
+				byte[] f0 = new byte[cw0 * ch0 * 4];
+				host.RequestCapture();
+				await Task.Run(() => host.TakeCapture(f0, cw0, ch0, 3000));
+				colorfulBefore = CountColorful(f0);
+			}
 			window.Surface.SelectAnnotationTool(AnnotationTool.Eraser);
 			await Task.Delay(450);
 			eraserStays = window.DxOverlayActiveForTest && window.DxPopupActiveForTest && window.Surface.DxOverlayActive;
+			{
+				double[] st1 = host.GetStats();
+				int cw1 = (int)st1[4], ch1 = (int)st1[5];
+				byte[] f1 = new byte[cw1 * ch1 * 4];
+				host.RequestCapture();
+				bool capOk = await Task.Run(() => host.TakeCapture(f1, cw1, ch1, 3000));
+				colorfulAfter = capOk ? CountColorful(f1) : -1;
+				eraserSceneOk = colorfulAfter > Math.Max(50, colorfulBefore / 2);
+				geo = "win=" + window.ActualWidth.ToString("0") + "x" + window.ActualHeight.ToString("0") + " host=" + host.ActualWidth.ToString("0") + "x" + host.ActualHeight.ToString("0")
+					+ " stats=" + cw1 + "x" + ch1 + " main=" + Describe(new System.Windows.Interop.WindowInteropHelper(window).Handle)
+					+ " canvas=" + Describe(host.CanvasHandle) + " before=" + colorfulBefore + " after=" + colorfulAfter + " cap=" + capOk + "; ";
+				if (!eraserSceneOk)
+				{
+					SavePng(f1, cw1, ch1, "D:/wb_test/main_eraser_scene.png");
+				}
+			}
 			// 4b) 切软笔：DX 停用、Popup 关闭、浮层回到 HostLayout
 			window.Surface.SelectAnnotationTool(AnnotationTool.Pen, window.Surface.InkSettings with { Kind = BrushKind.Soft });
 			sw.Restart();
@@ -219,10 +273,10 @@ internal static class WsDrawMainChecks
 			await Task.Delay(250);
 			reactivated = window.DxOverlayActiveForTest;
 			popupAgain = window.DxPopupActiveForTest && window.InterfaceLayer.Parent is Grid && window.InterfaceLayer.Parent != window.HostLayout;
-			pass = activated && popupActive && layerInPopup && transparentHitsDx && popupCoversToolbar && strokeCommitted && eraserStays && fallback && fallbackLayerBack && reactivated && popupAgain;
+			pass = activated && popupActive && layerInPopup && transparentHitsDx && popupCoversToolbar && strokeCommitted && eraserStays && eraserSceneOk && fallback && fallbackLayerBack && reactivated && popupAgain;
 			if (!pass)
 			{
-				error = debug + "activated=" + activated + " popup=" + popupActive + " layerInPopup=" + layerInPopup + " transparentHitsDx=" + transparentHitsDx + " popupCoversToolbar=" + popupCoversToolbar + " stroke=" + strokesBefore + "→" + strokesAfter + " commits=" + host.Commits + " liveClean=" + liveClean + " eraserStays=" + eraserStays + " fallback=" + fallback + " layerBack=" + fallbackLayerBack + " reactivated=" + reactivated + " popupAgain=" + popupAgain;
+				error = debug + geo + "activated=" + activated + " popup=" + popupActive + " layerInPopup=" + layerInPopup + " transparentHitsDx=" + transparentHitsDx + " popupCoversToolbar=" + popupCoversToolbar + " stroke=" + strokesBefore + "→" + strokesAfter + " commits=" + host.Commits + " liveClean=" + liveClean + " eraserStays=" + eraserStays + " eraserScene=" + eraserSceneOk + " before=" + colorfulBefore + " after=" + colorfulAfter + " fallback=" + fallback + " layerBack=" + fallbackLayerBack + " reactivated=" + reactivated + " popupAgain=" + popupAgain;
 			}
 		}
 		catch (Exception ex)

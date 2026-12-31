@@ -45,6 +45,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private int _sceneRotation = -1;
 
+	private long _sceneFrameVer = -1;
+
 	private uint _scenePaper;
 
 	private uint _sceneBackdrop;
@@ -249,6 +251,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		_scenePage = null;
 		_sceneImage = null;
 		_sceneRotation = -1;
+		_sceneFrameVer = -1;
 		_liveColor = null;
 		_liveRadius = -1;
 		_lastNativeView = new float[6] { float.NaN, 0f, 0f, float.NaN, 0f, 0f };
@@ -273,7 +276,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		PollInput(_events);
 		_events.Clear();
 		SyncScene(c);
-		SyncView(c);
+		PushInitialView(c);
 		SyncStyle(c);
 		SyncCursorMode(c);
 		RebuildInkFull();
@@ -352,6 +355,32 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			&& Math.Abs(a[3] - b[3]) <= eps && Math.Abs(a[4] - b[4]) <= eps && Math.Abs(a[5] - b[5]) <= eps;
 	}
 
+	/// <summary>
+	/// 接管初始：以 ZoomCanvas 当前视图（页面→控件 DIP）换算成客户区像素推给原生，
+	/// 并把它记为"已同步的原生视图"。不能在首次同步时反向拉取原生视图——新画布的原生视图是默认单位矩阵，
+	/// 会通过 ApplyExternalView 把画布刚 Fit 好的视图覆盖掉（实况模式下表现为画面消失只剩深色底）。
+	/// </summary>
+	private void PushInitialView(ZoomCanvas c)
+	{
+		DpiScale dpi = VisualTreeHelper.GetDpi(c);
+		double dx = dpi.DpiScaleX;
+		double dy = dpi.DpiScaleY;
+		if (dx <= 0.0 || dy <= 0.0)
+		{
+			return;
+		}
+		Matrix cm = c.CanvasViewMatrix;
+		float[] dxM = new float[6]
+		{
+			(float)(cm.M11 * dx), (float)(cm.M21 * dx), (float)(cm.M12 * dy), (float)(cm.M22 * dy),
+			(float)(cm.OffsetX * dx), (float)(cm.OffsetY * dy)
+		};
+		_dxView = dxM;
+		SetView(dxM);
+		_lastNativeView = (float[])dxM.Clone();
+		_ackedNativeVer = ViewVersion;
+	}
+
 	private void SyncView(ZoomCanvas c)
 	{
 		DpiScale dpi = VisualTreeHelper.GetDpi(c);
@@ -396,16 +425,18 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		int rot = c.CurrentImageRotation;
 		uint paper = c.PaperArgb;
 		uint backdrop = c.BackdropArgb;
-		if (ReferenceEquals(page, _scenePage) && ReferenceEquals(img, _sceneImage) && rot == _sceneRotation && paper == _scenePaper && backdrop == _sceneBackdrop)
+		long frameVer = c.LiveFrameVersion;
+		if (ReferenceEquals(page, _scenePage) && ReferenceEquals(img, _sceneImage) && rot == _sceneRotation && paper == _scenePaper && backdrop == _sceneBackdrop && frameVer == _sceneFrameVer)
 		{
 			return;
 		}
-		bool imageChanged = !ReferenceEquals(img, _sceneImage);
+		bool imageChanged = !ReferenceEquals(img, _sceneImage) || frameVer != _sceneFrameVer;
 		_scenePage = page;
 		_sceneImage = img;
 		_sceneRotation = rot;
 		_scenePaper = paper;
 		_sceneBackdrop = backdrop;
+		_sceneFrameVer = frameVer;
 		SetClearColor(backdrop);
 		int flags = 1;
 		if (img != null)
@@ -429,16 +460,18 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		SetScene(paperQuad, paper, imageQuad, flags);
 	}
 
-	private static byte[]? ToBgra(BitmapSource src, out int w, out int h)
+	private byte[]? ToBgra(BitmapSource src, out int w, out int h)
 	{
 		BitmapSource b = src;
-		if (b.Format != PixelFormats.Bgra32)
+		if (b.Format != PixelFormats.Bgra32 && b.Format != PixelFormats.Bgr32)
 		{
 			b = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
 		}
 		w = b.PixelWidth;
 		h = b.PixelHeight;
-		byte[] buf = new byte[w * h * 4];
+		int bytes = w * h * 4;
+		// 复用缓冲区：实况帧逐帧更新时避免每帧分配数 MB 数组
+		byte[] buf = _bgraCache != null && _bgraCache.Length == bytes ? _bgraCache : new byte[bytes];
 		b.CopyPixels(buf, w * 4, 0);
 		return buf;
 	}
