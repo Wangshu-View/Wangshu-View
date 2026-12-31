@@ -191,7 +191,7 @@
               </StackPanel>
             </StackPanel>
           </Border>
-          <TextBlock Text="Apache-2.0 开源许可 · Copyright 2026 Wangshu-View" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6" />
+          <TextBlock Text="GPLv3 开源许可 · Copyright 2026 Wangshu-View" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6" />
         </StackPanel>
       </ScrollViewer>
       <DockPanel Grid.Row="1" Margin="0,6,0,0">

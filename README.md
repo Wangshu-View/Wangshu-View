@@ -55,5 +55,5 @@ dotnet publish Exhibit/Exhibit.csproj -c Release -r win-x64 --self-contained tru
 
 ## 开源许可
 
-Apache-2.0，Copyright 2026 Wangshu-View。详见 [LICENSE](LICENSE)。
-墨迹平滑算法来自 Google `ink-stroke-modeler` 与 Abseil（Apache-2.0），详见 [THIRD-PARTY-INK.txt](THIRD-PARTY-INK.txt)；音效为原创合成，详见 [THIRD-PARTY-AUDIO.txt](THIRD-PARTY-AUDIO.txt)。
+GNU General Public License v3.0（GPLv3），Copyright 2026 Wangshu-View。详见 [LICENSE](LICENSE)。
+墨迹平滑算法来自 Google `ink-stroke-modeler` 与 Abseil（Apache-2.0，与 GPLv3 兼容），其原始许可声明保留在 [THIRD-PARTY-INK.txt](THIRD-PARTY-INK.txt)；音效为原创合成，详见 [THIRD-PARTY-AUDIO.txt](THIRD-PARTY-AUDIO.txt)。
