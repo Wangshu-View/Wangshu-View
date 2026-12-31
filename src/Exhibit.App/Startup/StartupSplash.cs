@@ -1,105 +1,92 @@
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Threading;
-using System.Diagnostics;
 using Exhibit.App.Diagnostics;
 using Exhibit.App.Preferences;
 
 namespace Exhibit.App.Startup;
 
-/// <summary>An independently rendered card that can complete its first sequence while the main window loads.</summary>
+/// <summary>
+/// 启动卡片。始终在主 UI 线程创建和关闭（不再另起 STA 线程）：
+/// WPF 的 ResourceDictionary 不是线程安全的，跨线程同时解析应用级主题资源会随机破坏资源字典，
+/// 这是此前首次启动概率出现 XamlParseException、主窗口无法打开的根因。
+/// </summary>
 internal sealed class StartupSplash : IDisposable
 {
-    private readonly string _themeId;
-    private readonly TaskCompletionSource _minimumDisplay = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private Dispatcher? _dispatcher;
-    private Window? _window;
-    private int _closing;
+	private readonly TaskCompletionSource _minimumDisplay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private StartupSplash(string themeId) => _themeId = themeId;
-    internal Task MinimumDisplay => _minimumDisplay.Task;
+	private Window? _window;
 
-    internal static StartupSplash Start(string themeId)
-    {
-        var splash = new StartupSplash(themeId);
-        var thread = new Thread(splash.ShowOnDispatcher)
-        {
-            IsBackground = true,
-            Priority = ThreadPriority.BelowNormal,
-            Name = "Wangshu startup card"
-        };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return splash;
-    }
+	private bool _disposed;
 
-    private bool IsClosing => Volatile.Read(ref _closing) != 0;
+	internal Task MinimumDisplay => _minimumDisplay.Task;
 
-    private void ShowOnDispatcher()
-    {
-        var dispatcher = Dispatcher.CurrentDispatcher;
-        Volatile.Write(ref _dispatcher, dispatcher);
-        try
-        {
-            if (IsClosing) return;
-            var card = new StartupCard(ThemeManager.StartupBrushes(_themeId));
-            card.SetFrame(0);
-            if (IsClosing) return;
+	private StartupSplash()
+	{
+	}
 
-            _window = new Window
-            {
-                Title = "望舒展台 · 启动中",
-                Content = card,
-                SizeToContent = SizeToContent.WidthAndHeight,
-                WindowStartupLocation = WindowStartupLocation.CenterScreen,
-                WindowStyle = WindowStyle.None,
-                ResizeMode = ResizeMode.NoResize,
-                AllowsTransparency = true,
-                Background = Brushes.Transparent,
-                ShowInTaskbar = false,
-                ShowActivated = false,
-                IsHitTestVisible = false
-            };
-            _window.Closed += (_, _) =>
-            {
-                _window = null;
-                dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
-            };
-            if (IsClosing) return;
-            _window.Show();
-            if (IsClosing) return;
-            var showAt = Stopwatch.GetTimestamp();
-            StartupTimingJournal.RecordDuration("启动卡片可见", null, showAt);
-            card.Play(keepLightTurning: true, minimumShown: () =>
-            {
-                StartupTimingJournal.Record("启动动画完整播放", showAt);
-                _minimumDisplay.TrySetResult();
-            });
-            Dispatcher.Run();
-        }
-        catch (Exception error)
-        {
-            // A decorative window must never prevent the main UI from opening.
-            CrashJournal.Write("startup-card", error);
-        }
-        finally
-        {
-            // If the decorative window fails, the application can still start.
-            _minimumDisplay.TrySetResult();
-            _window?.Close();
-            if (!dispatcher.HasShutdownStarted) dispatcher.InvokeShutdown();
-        }
-    }
+	internal static StartupSplash Start(string themeId)
+	{
+		StartupSplash startupSplash = new StartupSplash();
+		try
+		{
+			StartupCard startupCard = new StartupCard(ThemeManager.StartupBrushes(themeId));
+			startupCard.SetFrame(0.0);
+			Window window = new Window
+			{
+				Title = "望舒展台 · 启动中",
+				Content = startupCard,
+				SizeToContent = SizeToContent.WidthAndHeight,
+				WindowStartupLocation = WindowStartupLocation.CenterScreen,
+				WindowStyle = WindowStyle.None,
+				ResizeMode = ResizeMode.NoResize,
+				AllowsTransparency = true,
+				Background = Brushes.Transparent,
+				ShowInTaskbar = false,
+				ShowActivated = false,
+				IsHitTestVisible = false
+			};
+			window.Closed += (object? _, EventArgs _) =>
+			{
+				startupSplash._window = null;
+			};
+			startupSplash._window = window;
+			window.Show();
+			long showAt = Stopwatch.GetTimestamp();
+			StartupTimingJournal.RecordDuration("启动卡片可见", null, showAt);
+			startupCard.Play(keepLightTurning: true, () =>
+			{
+				StartupTimingJournal.Record("启动动画完整播放", showAt);
+				startupSplash._minimumDisplay.TrySetResult();
+			});
+		}
+		catch (Exception error)
+		{
+			CrashJournal.Write("startup-card", error);
+			startupSplash._minimumDisplay.TrySetResult();
+		}
+		return startupSplash;
+	}
 
-    public void Dispose()
-    {
-        if (Interlocked.Exchange(ref _closing, 1) != 0) return;
-        var dispatcher = Volatile.Read(ref _dispatcher);
-        if (dispatcher is null || dispatcher.HasShutdownStarted) return;
-        dispatcher.BeginInvoke(DispatcherPriority.Send, new Action(() =>
-        {
-            _window?.Close();
-            dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
-        }));
-    }
+	public void Dispose()
+	{
+		if (_disposed)
+		{
+			return;
+		}
+		_disposed = true;
+		_minimumDisplay.TrySetResult();
+		try
+		{
+			Window? window = _window;
+			_window = null;
+			window?.Close();
+		}
+		catch (Exception error)
+		{
+			CrashJournal.Write("startup-card-close", error);
+		}
+	}
 }

@@ -73,7 +73,7 @@ internal sealed class InkBitmapLayer : InkLayerBase
 			DrawingVisual dv = new DrawingVisual();
 			using (DrawingContext dc = dv.RenderOpen())
 			{
-				dc.DrawRectangle(Brushes.Transparent, null!, new Rect(0.0, 0.0, 4.0, 4.0));
+				dc.DrawRectangle(Brushes.Transparent, (Pen)null, new Rect(0.0, 0.0, 4.0, 4.0));
 			}
 			rtb.Render(dv);
 			byte[] pixels = new byte[8 * 8 * 4];
@@ -299,7 +299,7 @@ internal sealed class InkBitmapLayer : InkLayerBase
 		int stride = _pixelWidth * 4;
 		byte[] pixels = new byte[stride * _pixelHeight];
 		rtb.CopyPixels(pixels, stride, 0);
-		_bitmap!.WritePixels(new Int32Rect(0, 0, _pixelWidth, _pixelHeight), pixels, stride, 0);
+		_bitmap.WritePixels(new Int32Rect(0, 0, _pixelWidth, _pixelHeight), pixels, stride, 0);
 		using (DrawingContext drawingContext = Visual.RenderOpen())
 		{
 			drawingContext.DrawImage(_bitmap, new Rect(0.0, 0.0, _pixelWidth / _dpiX, _pixelHeight / _dpiY));
@@ -310,7 +310,7 @@ internal sealed class InkBitmapLayer : InkLayerBase
 	{
 		if (_bitmap == null || _bitmap.PixelWidth != _pixelWidth || _bitmap.PixelHeight != _pixelHeight)
 		{
-			_bitmap = new WriteableBitmap(_pixelWidth, _pixelHeight, 96.0, 96.0, PixelFormats.Pbgra32, null!);
+			_bitmap = new WriteableBitmap(_pixelWidth, _pixelHeight, 96.0, 96.0, PixelFormats.Pbgra32, (BitmapPalette)null);
 		}
 	}
 
@@ -371,7 +371,7 @@ internal sealed class InkBitmapLayer : InkLayerBase
 		rtb.CopyPixels(src, stride, 0);
 		_bitmap.CopyPixels(region, dst, stride, 0);
 		BlendOver(dst, src);
-		_bitmap!.WritePixels(region, dst, stride, 0);
+		_bitmap.WritePixels(region, dst, stride, 0);
 	}
 
 	private void RebakeRegion(Rect canvasBounds)
@@ -399,7 +399,7 @@ internal sealed class InkBitmapLayer : InkLayerBase
 		int stride = region.Width * 4;
 		byte[] pixels = new byte[stride * region.Height];
 		rtb.CopyPixels(pixels, stride, 0);
-		_bitmap!.WritePixels(region, pixels, stride, 0);
+		_bitmap.WritePixels(region, pixels, stride, 0);
 	}
 
 	private Int32Rect DeviceRegionForCanvasRect(Rect canvasBounds, double padDevice)

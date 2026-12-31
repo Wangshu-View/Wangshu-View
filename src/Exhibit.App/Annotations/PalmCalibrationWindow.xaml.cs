@@ -95,7 +95,7 @@ public partial class PalmCalibrationWindow : Window
 		{
 			RecordSample(e.GetTouchPoint(Pad));
 			_contact = null;
-			e.TouchDevice.Capture(null!);
+			e.TouchDevice.Capture((IInputElement)null);
 			FinishMeasurement();
 			e.Handled = true;
 		}
@@ -144,7 +144,7 @@ public partial class PalmCalibrationWindow : Window
 		_contact = null;
 		if (contact != null)
 		{
-			contact.Capture(null!);
+			contact.Capture((IInputElement)null);
 		}
 		_suggestion = null;
 		ApplyButton.IsEnabled = false;

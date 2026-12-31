@@ -1,71 +1,105 @@
+using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using OpenCvSharp;
 
 namespace Exhibit.App.Capture;
 
 public static class CaptureStore
 {
-    public static string Folder => StorageSettings.Folder;
+	public static string Folder => StorageSettings.Folder;
 
-    public static Task<string> SaveAsync(CameraPhoto photo) => Task.Run(() =>
-    {
-        var now = DateTime.Now;
-        var directory = Path.Combine(Folder, now.ToString("yyyy.MM"), now.ToString("yyyy.MM.dd"));
-        Directory.CreateDirectory(directory);
-        var name = now.ToString("HH-mm-ss");
-        var final = Path.Combine(directory, name + ".png");
-        for (var index = 2; File.Exists(final) || File.Exists(final + ".tmp"); index++) final = Path.Combine(directory, name + "-" + index + ".png");
-        var temp = final + ".tmp";
-        try
-        {
-            var encoded = photo.Encoded;
-            if (encoded is null)
-            {
-                var raw = photo.Raw ?? throw new InvalidDataException("照片数据为空");
-                encoded = EncodePngFast(raw);
-                if (encoded is null)
-                {
-                    using var fallback = new MemoryStream();
-                    var bitmap = BitmapSource.Create(raw.Width, raw.Height, 96, 96, PixelFormats.Bgr32, null, raw.Pixels, raw.Width * 4);
-                    bitmap.Freeze();
-                    var encoder = new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    encoder.Save(fallback);
-                    encoded = fallback.ToArray();
-                }
-            }
-            using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072))
-            {
-                file.Write(encoded);
-            }
-            File.Move(temp, final);
-            // Sidecar is diagnostic metadata; a metadata failure must not discard a saved original.
-            try { File.WriteAllText(final + ".json", JsonSerializer.Serialize(new { photo.Width, photo.Height, photo.Method, SavedUtc = DateTimeOffset.UtcNow })); }
-            catch (IOException) { } catch (UnauthorizedAccessException) { }
-            return final;
-        }
-        catch { if (File.Exists(temp)) File.Delete(temp); throw; }
-    });
+	public static Task<string> SaveAsync(CameraPhoto photo)
+	{
+		return Task.Run(() =>
+		{
+			DateTime now = DateTime.Now;
+			string text = Path.Combine(Folder, now.ToString("yyyy.MM"), now.ToString("yyyy.MM.dd"));
+			Directory.CreateDirectory(text);
+			string text2 = now.ToString("HH-mm-ss");
+			string text3 = Path.Combine(text, text2 + ".png");
+			int num = 2;
+			while (File.Exists(text3) || File.Exists(text3 + ".tmp"))
+			{
+				text3 = Path.Combine(text, text2 + "-" + num + ".png");
+				num++;
+			}
+			string text4 = text3 + ".tmp";
+			try
+			{
+				byte[] encoded = photo.Encoded;
+				if (encoded == null)
+				{
+					RawPhoto rawPhoto = photo.Raw ?? throw new InvalidDataException("照片数据为空");
+					encoded = EncodePngFast(rawPhoto);
+					if (encoded == null)
+					{
+						using MemoryStream fallback = new MemoryStream();
+						BitmapSource val = BitmapSource.Create(rawPhoto.Width, rawPhoto.Height, 96.0, 96.0, PixelFormats.Bgr32, (BitmapPalette)null, (Array)rawPhoto.Pixels, rawPhoto.Width * 4);
+						((Freezable)val).Freeze();
+						((BitmapEncoder)new PngBitmapEncoder
+						{
+							Frames = { BitmapFrame.Create(val) }
+						}).Save((Stream)fallback);
+						encoded = fallback.ToArray();
+					}
+				}
+				using (FileStream fileStream = new FileStream(text4, FileMode.CreateNew, FileAccess.Write, FileShare.None, 131072))
+				{
+					fileStream.Write(encoded);
+				}
+				File.Move(text4, text3);
+				try
+				{
+					File.WriteAllText(text3 + ".json", JsonSerializer.Serialize(new
+					{
+						Width = photo.Width,
+						Height = photo.Height,
+						Method = photo.Method,
+						SavedUtc = DateTimeOffset.UtcNow
+					}));
+				}
+				catch (IOException)
+				{
+				}
+				catch (UnauthorizedAccessException)
+				{
+				}
+				return text3;
+			}
+			catch
+			{
+				if (File.Exists(text4))
+				{
+					File.Delete(text4);
+				}
+				throw;
+			}
+		});
+	}
 
-    /// <summary>快速 PNG 编码：OpenCV 压缩 BGRA→BGR（无损 PNG，压缩级别 1）；失败返回 null 由调用方回退 WPF 编码。</summary>
-    private static byte[]? EncodePngFast(RawPhoto raw)
-    {
-        try
-        {
-            using var bgra = new Mat(raw.Height, raw.Width, MatType.CV_8UC4);
-            Marshal.Copy(raw.Pixels, 0, bgra.Data, raw.Pixels.Length);
-            using var bgr = new Mat();
-            Cv2.CvtColor(bgra, bgr, ColorConversionCodes.BGRA2BGR);
-            Cv2.ImEncode(".png", bgr, out byte[] encoded, new ImageEncodingParam[] { new ImageEncodingParam(ImwriteFlags.PngCompression, 1) });
-            return encoded;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
+	/// <summary>
+	/// 快速 PNG 编码：直接用 OpenCV 压缩 BGRA→BGR 像素，比 WPF PngBitmapEncoder 快数倍；
+	/// 照片仍为无损 PNG 原分辨率。OpenCV 不可用时由调用方回退 WPF 编码。
+	/// </summary>
+	private static byte[]? EncodePngFast(RawPhoto raw)
+	{
+		try
+		{
+			using OpenCvSharp.Mat bgra = new OpenCvSharp.Mat(raw.Height, raw.Width, OpenCvSharp.MatType.CV_8UC4);
+			Marshal.Copy(raw.Pixels, 0, bgra.Data, raw.Pixels.Length);
+			using OpenCvSharp.Mat bgr = new OpenCvSharp.Mat();
+			OpenCvSharp.Cv2.CvtColor(bgra, bgr, OpenCvSharp.ColorConversionCodes.BGRA2BGR);
+			OpenCvSharp.Cv2.ImEncode(".png", bgr, out byte[] encoded, new OpenCvSharp.ImageEncodingParam[] { new OpenCvSharp.ImageEncodingParam(OpenCvSharp.ImwriteFlags.PngCompression, 1) });
+			return encoded;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
 }

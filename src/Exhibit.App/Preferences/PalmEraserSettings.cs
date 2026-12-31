@@ -56,7 +56,7 @@ public static class PalmEraserSettings
 	public static void Save(PalmEraserPreference value)
 	{
 		value = Normalize(value);
-		Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
+		Directory.CreateDirectory(Path.GetDirectoryName(PathName));
 		File.WriteAllText(PathName + ".tmp", JsonSerializer.Serialize(value));
 		File.Move(PathName + ".tmp", PathName, overwrite: true);
 		Current = value;

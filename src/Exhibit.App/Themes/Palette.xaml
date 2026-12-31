@@ -1,34 +1,60 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <SolidColorBrush x:Key="CanvasBackground" Color="#29344B"/>
- <SolidColorBrush x:Key="CanvasSurface" Color="#29344B"/>
- <SolidColorBrush x:Key="CanvasEdge" Color="#29344B"/>
- <LinearGradientBrush x:Key="CapturePanelBackground" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FDFFFFFF" Offset="0"/><GradientStop Color="#FBF8FBFE" Offset=".5"/><GradientStop Color="#F8EDF2FC" Offset="1"/></LinearGradientBrush>
- <SolidColorBrush x:Key="OnCanvasText" Color="#D8DDE8"/>
- <SolidColorBrush x:Key="SurfaceBackground" Color="#FCFDFF"/>
- <SolidColorBrush x:Key="SurfaceBorder" Color="#DFECFD"/>
- <SolidColorBrush x:Key="TextPrimary" Color="#303C54"/>
- <SolidColorBrush x:Key="TextSecondary" Color="#516079"/>
- <SolidColorBrush x:Key="ToolbarInk" Color="#243149"/>
- <LinearGradientBrush x:Key="ToolbarBackground" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#EFFAFBFF" Offset="0"/><GradientStop Color="#EAF6F9FE" Offset=".5"/><GradientStop Color="#E4ECF1FB" Offset="1"/></LinearGradientBrush>
- <SolidColorBrush x:Key="DisabledInk" Color="#758097"/>
- <SolidColorBrush x:Key="PaperEdge" Color="#A9BEE0"/>
- <SolidColorBrush x:Key="Accent" Color="#5296F6"/>
- <SolidColorBrush x:Key="AccentViolet" Color="#9974F1"/>
- <SolidColorBrush x:Key="AccentVioletText" Color="#624C9C"/>
- <SolidColorBrush x:Key="AccentPink" Color="#F392C7"/>
- <SolidColorBrush x:Key="IconBlueBase" Color="#8CB9F9"/><SolidColorBrush x:Key="IconBlueBack" Color="#B9D5FB"/><SolidColorBrush x:Key="IconBlueEdge" Color="#5287D5"/><SolidColorBrush x:Key="IconBlueLight" Color="#E3EEFD"/>
- <SolidColorBrush x:Key="IconVioletBase" Color="#BBA3F5"/><SolidColorBrush x:Key="IconVioletBack" Color="#D6C7F9"/><SolidColorBrush x:Key="IconVioletEdge" Color="#866ED1"/><SolidColorBrush x:Key="IconVioletLight" Color="#EEE8FC"/>
- <SolidColorBrush x:Key="IconPinkBase" Color="#F7B7DA"/><SolidColorBrush x:Key="IconPinkBack" Color="#FAD3E8"/><SolidColorBrush x:Key="IconPinkEdge" Color="#C985B2"/><SolidColorBrush x:Key="IconPinkLight" Color="#FDEDF6"/>
- <SolidColorBrush x:Key="HoverBackground" Color="#EDF4FE"/>
- <SolidColorBrush x:Key="SelectionBackground" Color="#F4EFFF"/>
- <SolidColorBrush x:Key="PhotoBackground" Color="#FFFFFF"/>
- <SolidColorBrush x:Key="StatusBackground" Color="#D4262A34"/>
- <LinearGradientBrush x:Key="PanelBackground" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FDFFFFFF" Offset="0"/><GradientStop Color="#FBF8FBFE" Offset=".5"/><GradientStop Color="#F8EDF2FC" Offset="1"/></LinearGradientBrush>
- <SolidColorBrush x:Key="ActiveBackground" Color="#E8F1FD"/>
- <SolidColorBrush x:Key="ActiveForeground" Color="#2F5B9D"/>
- <SolidColorBrush x:Key="AccentLine" Color="#9974F1"/>
- <Color x:Key="ShutterRingFirst">#5296F6</Color>
- <Color x:Key="ShutterRingSecond">#9974F1</Color>
- <Color x:Key="ShutterRingThird">#F392C7</Color>
- <LinearGradientBrush x:Key="ShutterBackground" StartPoint="0,0" EndPoint="1,1"><GradientStop Color="#FFFFFF" Offset="0"/><GradientStop Color="#F1F6FE" Offset="0.5"/><GradientStop Color="#D2E3FC" Offset="1"/></LinearGradientBrush>
+  <SolidColorBrush x:Key="CanvasBackground" Color="#29344B" />
+  <SolidColorBrush x:Key="CanvasSurface" Color="#29344B" />
+  <SolidColorBrush x:Key="CanvasEdge" Color="#29344B" />
+  <LinearGradientBrush x:Key="CapturePanelBackground" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#FDFFFFFF" Offset="0" />
+    <GradientStop Color="#FBF8FBFE" Offset=".5" />
+    <GradientStop Color="#F8EDF2FC" Offset="1" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="OnCanvasText" Color="#D8DDE8" />
+  <SolidColorBrush x:Key="SurfaceBackground" Color="#FCFDFF" />
+  <SolidColorBrush x:Key="SurfaceBorder" Color="#DFECFD" />
+  <SolidColorBrush x:Key="TextPrimary" Color="#303C54" />
+  <SolidColorBrush x:Key="TextSecondary" Color="#516079" />
+  <SolidColorBrush x:Key="ToolbarInk" Color="#243149" />
+  <LinearGradientBrush x:Key="ToolbarBackground" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#EFFAFBFF" Offset="0" />
+    <GradientStop Color="#EAF6F9FE" Offset=".5" />
+    <GradientStop Color="#E4ECF1FB" Offset="1" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="DisabledInk" Color="#758097" />
+  <SolidColorBrush x:Key="PaperEdge" Color="#A9BEE0" />
+  <SolidColorBrush x:Key="Accent" Color="#5296F6" />
+  <SolidColorBrush x:Key="AccentViolet" Color="#9974F1" />
+  <SolidColorBrush x:Key="AccentVioletText" Color="#624C9C" />
+  <SolidColorBrush x:Key="AccentPink" Color="#F392C7" />
+  <SolidColorBrush x:Key="IconBlueBase" Color="#8CB9F9" />
+  <SolidColorBrush x:Key="IconBlueBack" Color="#B9D5FB" />
+  <SolidColorBrush x:Key="IconBlueEdge" Color="#5287D5" />
+  <SolidColorBrush x:Key="IconBlueLight" Color="#E3EEFD" />
+  <SolidColorBrush x:Key="IconVioletBase" Color="#BBA3F5" />
+  <SolidColorBrush x:Key="IconVioletBack" Color="#D6C7F9" />
+  <SolidColorBrush x:Key="IconVioletEdge" Color="#866ED1" />
+  <SolidColorBrush x:Key="IconVioletLight" Color="#EEE8FC" />
+  <SolidColorBrush x:Key="IconPinkBase" Color="#F7B7DA" />
+  <SolidColorBrush x:Key="IconPinkBack" Color="#FAD3E8" />
+  <SolidColorBrush x:Key="IconPinkEdge" Color="#C985B2" />
+  <SolidColorBrush x:Key="IconPinkLight" Color="#FDEDF6" />
+  <SolidColorBrush x:Key="HoverBackground" Color="#EDF4FE" />
+  <SolidColorBrush x:Key="SelectionBackground" Color="#F4EFFF" />
+  <SolidColorBrush x:Key="PhotoBackground" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="StatusBackground" Color="#D4262A34" />
+  <LinearGradientBrush x:Key="PanelBackground" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#FDFFFFFF" Offset="0" />
+    <GradientStop Color="#FBF8FBFE" Offset=".5" />
+    <GradientStop Color="#F8EDF2FC" Offset="1" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="ActiveBackground" Color="#E8F1FD" />
+  <SolidColorBrush x:Key="ActiveForeground" Color="#2F5B9D" />
+  <SolidColorBrush x:Key="AccentLine" Color="#9974F1" />
+  <Color x:Key="ShutterRingFirst">#5296F6</Color>
+  <Color x:Key="ShutterRingSecond">#9974F1</Color>
+  <Color x:Key="ShutterRingThird">#F392C7</Color>
+  <LinearGradientBrush x:Key="ShutterBackground" StartPoint="0,0" EndPoint="1,1">
+    <GradientStop Color="#FFFFFF" Offset="0" />
+    <GradientStop Color="#F1F6FE" Offset="0.5" />
+    <GradientStop Color="#D2E3FC" Offset="1" />
+  </LinearGradientBrush>
 </ResourceDictionary>

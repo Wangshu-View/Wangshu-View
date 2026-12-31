@@ -1,59 +1,394 @@
-<Window x:Class="Exhibit.App.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:Exhibit.App.Controls" xmlns:capture="clr-namespace:Exhibit.App.Capture" xmlns:prefs="clr-namespace:Exhibit.App.Preferences" xmlns:scan="clr-namespace:Exhibit.App.Scanning" Title="设置 · 望舒展台" Icon="Assets/Wangshu.ico" Width="800" Height="620" MinWidth="620" MinHeight="440" WindowStartupLocation="CenterOwner" Background="{DynamicResource SurfaceBackground}" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" Foreground="{DynamicResource TextPrimary}">
- <Window.Resources>
-  <Style x:Key="SettingsHeading" TargetType="TextBlock"><Setter Property="FontSize" Value="21"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-  <Style x:Key="SettingsIntro" TargetType="TextBlock"><Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="Margin" Value="0,7,0,18"/></Style>
- </Window.Resources>
- <Grid Margin="18"><Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="24"/><ColumnDefinition/></Grid.ColumnDefinitions>
-  <Border Background="{DynamicResource PanelBackground}" CornerRadius="9" Padding="12"><StackPanel>
-   <TextBlock Text="设置" FontSize="21" FontWeight="SemiBold" Margin="4,4,0,4"/>
-   <TextBlock Text="望舒展台" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="4,0,0,17"/>
-   <ListBox x:Name="Groups" SelectionChanged="GroupChanged" SelectedIndex="0" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource SettingsNavigation}">
-    <ListBoxItem Content="存储" Tag="Folder"/><ListBoxItem Content="相册" Tag="Album"/><ListBoxItem Content="扫描算法" Tag="Scan"/><ListBoxItem Content="摄像头" Tag="Camera"/><ListBoxItem Content="外观与音效" Tag="Palette"/><ListBoxItem Content="启动与硬件" Tag="Device"/><ListBoxItem Content="关于" Tag="Info"/>
-   </ListBox>
-  </StackPanel></Border>
-  <Grid Grid.Column="2" Margin="0,8"><Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <ScrollViewer x:Name="StorageSection" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
-    <TextBlock Text="存储" Style="{StaticResource SettingsHeading}"/><TextBlock Text="照片按日期自动整理，保留原始画质。" Style="{StaticResource SettingsIntro}"/>
-    <Border Style="{StaticResource SettingsCard}"><StackPanel>
-     <DockPanel Margin="0,0,0,8"><c:LineIcon Kind="Folder" Width="18" Height="18" Margin="0,0,8,0" Foreground="{DynamicResource AccentVioletText}"/><TextBlock Text="照片保存位置" FontWeight="SemiBold"/></DockPanel>
-     <TextBox x:Name="StoragePath" IsReadOnly="True" TextWrapping="Wrap" Style="{StaticResource TextField}" Margin="0,0,0,6"/>
-     <StackPanel Orientation="Horizontal"><Button Content="更改位置" c:ButtonGlyph.Icon="Folder" Click="ChooseFolder" Style="{StaticResource SmallButton}" MinHeight="44"/><Button Content="打开文件夹" c:ButtonGlyph.Icon="OpenFolder" Click="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44"/></StackPanel>
-     <TextBlock Text="更改后用于新照片，已有文件保留在原位置。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,4,0,0"/>
-    </StackPanel></Border>
-    <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}"><StackPanel>
-     <TextBlock Text="自动归档" FontWeight="SemiBold"/><TextBlock Text="每月一个文件夹，每天一个子文件夹。" Margin="0,8,0,0" TextWrapping="Wrap"/><TextBlock Text="例如：2026.11 / 2026.11.14 / 09-15-30.png" Margin="0,7,0,0" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap"/><TextBlock Text="同一秒内多次拍照会追加序号，避免覆盖。" Margin="0,7,0,0" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap"/>
-    </StackPanel></Border>
-   </StackPanel></ScrollViewer>
-   <ScrollViewer x:Name="AlbumSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
-    <TextBlock Text="相册" Style="{StaticResource SettingsHeading}"/><TextBlock Text="设置缩略图清晰度和历史照片恢复范围。" Style="{StaticResource SettingsIntro}"/>
-    <Border Style="{StaticResource SettingsCard}">
-     <ToggleButton x:Name="SharpAlbumToggle" Style="{StaticResource SettingsSwitch}" Checked="SharpAlbumChanged" Unchecked="SharpAlbumChanged" AutomationProperties.Name="高清缩略图">
-      <StackPanel><TextBlock Text="高清缩略图" FontWeight="SemiBold"/><TextBlock Text="照片有足够像素时显示更清晰。旧电脑上可关闭。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,6,0,0"/></StackPanel>
-     </ToggleButton>
-    </Border>
-    <Border Style="{StaticResource SettingsCard}"><StackPanel>
-     <TextBlock Text="启动时恢复" FontWeight="SemiBold" Margin="0,0,0,9"/>
-     <ComboBox x:Name="StartupScope" Style="{StaticResource Field}" SelectionChanged="ScopeChanged"><ComboBoxItem Content="不恢复历史照片"/><ComboBoxItem Content="只恢复当天照片"/><ComboBoxItem Content="恢复最近照片（最多200张）"/><ComboBoxItem Content="只恢复当前课程（等待ClassIsland联动）" IsEnabled="False"/></ComboBox>
-     <TextBlock Text="下次启动生效，不删除任何照片；本次新拍照片仍正常加入相册。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,9,0,0"/>
-    </StackPanel></Border>
-   </StackPanel></ScrollViewer>
-   <scan:ScanSettingsView x:Name="ScanningSection" Visibility="Collapsed"/>
-   <ScrollViewer x:Name="CameraSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
-    <TextBlock Text="摄像头默认设置" Style="{StaticResource SettingsHeading}"/><TextBlock Text="启动时使用上次选择的设备与参数。" Style="{StaticResource SettingsIntro}"/>
-    <Border Style="{StaticResource SettingsCard}"><capture:CameraPanel x:Name="CameraDefaults"/></Border>
-    <Border Style="{StaticResource SettingsCard}"><StackPanel><TextBlock Text="连接诊断" FontWeight="SemiBold"/><TextBlock Text="连接成功以收到有效帧为准。诊断包含设备、原生档位、采集路径及错误码。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,9,0,6"/><Button Content="打开诊断文件夹" c:ButtonGlyph.Icon="OpenFolder" Click="OpenDiagnostics" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left"/></StackPanel></Border>
-   </StackPanel></ScrollViewer>
-   <prefs:AppearanceSettingsView x:Name="AppearanceSection" Visibility="Collapsed"/>
-   <ContentControl x:Name="HelperSection" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-   <ScrollViewer x:Name="AboutSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly"><StackPanel>
-    <TextBlock Text="关于" Style="{StaticResource SettingsHeading}"/><TextBlock Text="一款为课堂展示而设计的展台。" Style="{StaticResource SettingsIntro}"/>
-    <Border Style="{StaticResource SettingsCard}"><StackPanel>
-     <DockPanel><Image x:Name="AboutLogo" Source="Assets/Wangshu.png" Width="144" Height="144" RenderOptions.BitmapScalingMode="HighQuality" DockPanel.Dock="Left" Margin="0,0,24,0"/><StackPanel VerticalAlignment="Center"><TextBlock Text="望舒展台" FontSize="20" FontWeight="SemiBold"/><TextBlock x:Name="AboutVersion" Text="Wangshu View" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0"/></StackPanel></DockPanel>
-     <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="0,18"/>
-     <TextBlock Text="实况采集 · 拍照讲解 · 有限画布" TextWrapping="Wrap"/><TextBlock Text="课堂里的每一页，都清楚从容。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,9,0,0"/>
-    </StackPanel></Border>
-   </StackPanel></ScrollViewer>
-   <DockPanel Grid.Row="1" Margin="0,6,0,0"><Button Content="关闭" c:ButtonGlyph.Icon="Check" ToolTip="设置会自动保存" Click="Done" Style="{StaticResource SmallButton}" Background="{DynamicResource DockActionBackground}" MinWidth="84" MinHeight="44" DockPanel.Dock="Right"/><TextBlock Text="设置会自动保存" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center"/></DockPanel>
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Window x:Class="Exhibit.App.SettingsWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="clr-namespace:Exhibit.App.Controls" xmlns:capture="clr-namespace:Exhibit.App.Capture" xmlns:prefs="clr-namespace:Exhibit.App.Preferences" xmlns:scan="clr-namespace:Exhibit.App.Scanning" Title="设置 · 望舒展台" Icon="Assets/Wangshu.ico" Width="900" Height="640" MinWidth="680" MinHeight="460" WindowStartupLocation="CenterOwner" Background="#FBFDFF" UseLayoutRounding="True" FontFamily="Microsoft YaHei UI" Foreground="{DynamicResource TextPrimary}" xmlns:app="clr-namespace:Exhibit.App">
+  <FrameworkElement.Resources>
+    <ResourceDictionary>
+      <Style x:Key="SettingsHeading" TargetType="{x:Type TextBlock}">
+        <Setter Property="FontSize" Value="21" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
+      <Style x:Key="SettingsIntro" TargetType="{x:Type TextBlock}">
+        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Margin" Value="0,7,0,18" />
+      </Style>
+      <Style x:Key="WelcomeCardButton" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="#FFFFFFFF" />
+        <Setter Property="BorderBrush" Value="#E3ECF9" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="14,12" />
+        <Setter Property="Margin" Value="0,0,10,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+              <Border Name="Frame" CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource HoverBackground}" />
+                  <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource PaperEdge}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SelectionBackground}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="WelcomeCapsuleButton" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="#FFFFFFFF" />
+        <Setter Property="BorderBrush" Value="#DCE6F7" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="14,5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+              <Border Name="Frame" CornerRadius="14" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource SelectionBackground}" />
+                  <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentViolet}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource ActiveBackground}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="SidebarHomeButton" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="#00FFFFFF" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="6,6,6,6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+              <Border Name="Frame" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Stretch" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource HoverBackground}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+    </ResourceDictionary>
+  </FrameworkElement.Resources>
+  <Grid>
+    <Grid Name="Backdrop" IsHitTestVisible="False">
+      <Rectangle Fill="#FFFFFFFF" />
+      <Ellipse Width="560" Height="560" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-180,-210,0,0" Fill="{DynamicResource Accent}" Opacity="0.22">
+        <Ellipse.Effect>
+          <BlurEffect Radius="120" />
+        </Ellipse.Effect>
+      </Ellipse>
+      <Ellipse Width="500" Height="500" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-150,-190" Fill="{DynamicResource AccentViolet}" Opacity="0.18">
+        <Ellipse.Effect>
+          <BlurEffect Radius="120" />
+        </Ellipse.Effect>
+      </Ellipse>
+      <Ellipse Width="360" Height="360" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-110,-70,0" Fill="{DynamicResource AccentPink}" Opacity="0.16">
+        <Ellipse.Effect>
+          <BlurEffect Radius="100" />
+        </Ellipse.Effect>
+      </Ellipse>
+      <Rectangle Fill="#D9FFFFFF" />
+    </Grid>
+    <Grid Name="SettingsBody" Margin="18">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="178" />
+        <ColumnDefinition Width="18" />
+        <ColumnDefinition />
+      </Grid.ColumnDefinitions>
+      <Border Grid.Column="0" Background="#E8FFFFFF" BorderBrush="#E3ECF9" BorderThickness="1" CornerRadius="16" Padding="12">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <Button x:Name="HomeButton" Style="{StaticResource SidebarHomeButton}" Click="GoHomeClick" AutomationProperties.Name="返回设置欢迎页" ToolTip="返回欢迎页">
+            <StackPanel Orientation="Horizontal">
+              <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource SelectionBackground}">
+                <Image Source="Assets/Wangshu.png" Width="26" Height="26" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <StackPanel Margin="9,0,0,0" VerticalAlignment="Center">
+                <TextBlock Text="望舒展台" FontSize="13.5" FontWeight="SemiBold" />
+                <TextBlock Text="设置" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0" />
+              </StackPanel>
+            </StackPanel>
+          </Button>
+          <ListBox Name="Groups" Grid.Row="1" SelectedIndex="-1" Margin="0,12,0,0" BorderThickness="0" Background="#00FFFFFF" ItemContainerStyle="{StaticResource SettingsNavigation}" SelectionChanged="GroupChanged">
+            <ListBoxItem Content="存储" Tag="Folder" />
+            <ListBoxItem Content="相册" Tag="Album" />
+            <ListBoxItem Content="扫描算法" Tag="Scan" />
+            <ListBoxItem Content="摄像头" Tag="Camera" />
+            <ListBoxItem Content="外观与音效" Tag="Palette" />
+            <ListBoxItem Content="启动与硬件" Tag="Settings" />
+            <ListBoxItem Content="批注" Tag="Pen" />
+            <ListBoxItem Content="关于" Tag="Info" />
+          </ListBox>
+          <Border Grid.Row="2" Background="#F4F9FF" CornerRadius="9" Padding="10,8" Margin="0,10,0,0">
+            <StackPanel Orientation="Horizontal">
+              <c:LineIcon Kind="Check" Width="15" Height="15" Foreground="{DynamicResource AccentVioletText}" Margin="0,0,7,0" />
+              <TextBlock Text="所有设置自动保存" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+      <Grid Grid.Column="2" Margin="0,4,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition />
+          <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Name="WelcomeSection">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+            <Border Name="WelcomeLogoHost" Width="104" Height="104" CornerRadius="28" Background="{DynamicResource SelectionBackground}" HorizontalAlignment="Center">
+              <Image Name="WelcomeLogo" Source="Assets/Wangshu.png" Width="80" Height="80" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="望舒展台" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,0" />
+            <Button x:Name="VersionCapsule" Style="{StaticResource WelcomeCapsuleButton}" HorizontalAlignment="Center" Margin="0,10,0,0" Click="OpenAboutFromWelcome" AutomationProperties.Name="当前版本，点击查看关于">
+              <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="WelcomeVersionText" Text="版本 v0.1.8-dev" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                <c:LineIcon Kind="Next" Width="13" Height="13" Foreground="{DynamicResource AccentVioletText}" Margin="6,0,0,0" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <TextBlock Text="实况采集 · 拍照讲解 · 触控批注" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,12,0,0" />
+            <TextBlock Text="在左侧选择设置项，或从下方推荐开始。" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="11" Opacity="0.85" Margin="0,6,0,0" />
+          </StackPanel>
+          <StackPanel Grid.Row="1" Margin="0,0,0,4">
+            <DockPanel Margin="2,0,2,9">
+              <TextBlock DockPanel.Dock="Right" Text="点击卡片即可调整或前往对应设置" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Bottom" />
+              <TextBlock Text="推荐设置" FontSize="13.5" FontWeight="SemiBold" />
+            </DockPanel>
+            <UniformGrid Columns="3">
+              <Button x:Name="RecommendedSharpButton" Style="{StaticResource WelcomeCardButton}" Click="ToggleRecommendedSharp" AutomationProperties.Name="推荐设置：高清缩略图">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <c:LineIcon Kind="Album" Width="16" Height="16" Foreground="{DynamicResource AccentVioletText}" Margin="0,0,7,0" />
+                    <TextBlock Text="高清缩略图" FontWeight="SemiBold" FontSize="12.5" />
+                  </StackPanel>
+                  <TextBlock x:Name="RecommendedSharpState" Text="已开启" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,7,0,0" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="RecommendedScaleButton" Style="{StaticResource WelcomeCardButton}" Click="OpenAppearanceFromWelcome" AutomationProperties.Name="推荐设置：主界面缩放">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <c:LineIcon Kind="Adjust" Width="16" Height="16" Foreground="{DynamicResource AccentVioletText}" Margin="0,0,7,0" />
+                    <TextBlock Text="主界面缩放" FontWeight="SemiBold" FontSize="12.5" />
+                  </StackPanel>
+                  <TextBlock x:Name="RecommendedScaleState" Text="110%（推荐）" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,7,0,0" />
+                </StackPanel>
+              </Button>
+              <Button x:Name="RecommendedPalmButton" Style="{StaticResource WelcomeCardButton}" Click="OpenAnnotationFromWelcome" AutomationProperties.Name="推荐设置：手掌橡皮">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal">
+                    <c:LineIcon Kind="Eraser" Width="16" Height="16" Foreground="{DynamicResource AccentVioletText}" Margin="0,0,7,0" />
+                    <TextBlock Text="手掌橡皮" FontWeight="SemiBold" FontSize="12.5" />
+                  </StackPanel>
+                  <TextBlock x:Name="RecommendedPalmState" Text="阈值 90 DIP" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,7,0,0" />
+                </StackPanel>
+              </Button>
+            </UniformGrid>
+          </StackPanel>
+        </Grid>
+
+        <ScrollViewer Name="StorageSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="存储" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="照片按日期自动整理，保留原始画质。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,8">
+                  <c:LineIcon Kind="Folder" Width="18" Height="18" Margin="0,0,8,0" Foreground="{DynamicResource AccentVioletText}" />
+                  <TextBlock Text="照片保存位置" FontWeight="SemiBold" />
+                </DockPanel>
+                <TextBox Name="StoragePath" IsReadOnly="True" TextWrapping="Wrap" Style="{StaticResource TextField}" Margin="0,0,0,6" />
+                <StackPanel Orientation="Horizontal">
+                  <Button Content="更改位置" c:ButtonGlyph.Icon="Folder" Style="{StaticResource SmallButton}" MinHeight="44" Click="ChooseFolder" />
+                  <Button Content="打开文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenFolder" />
+                </StackPanel>
+                <TextBlock Text="更改后用于新照片，已有文件保留在原位置。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,4,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}">
+              <StackPanel>
+                <TextBlock Text="自动归档" FontWeight="SemiBold" />
+                <TextBlock Text="每月一个文件夹，每天一个子文件夹。" Margin="0,8,0,0" TextWrapping="Wrap" />
+                <TextBlock Text="例如：2026.11 / 2026.11.14 / 09-15-30.png" Margin="0,7,0,0" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap" />
+                <TextBlock Text="同一秒内多次拍照会追加序号，避免覆盖。" Margin="0,7,0,0" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer Name="AlbumSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="相册" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="设置缩略图清晰度和历史照片恢复范围。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <ToggleButton Name="SharpAlbumToggle" Style="{StaticResource SettingsSwitch}" AutomationProperties.Name="高清缩略图" Checked="SharpAlbumChanged" Unchecked="SharpAlbumChanged">
+                <StackPanel>
+                  <TextBlock Text="高清缩略图" FontWeight="SemiBold" />
+                  <TextBlock Text="照片有足够像素时显示更清晰。旧电脑上可关闭。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,6,0,0" />
+                </StackPanel>
+              </ToggleButton>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="启动时恢复" FontWeight="SemiBold" Margin="0,0,0,9" />
+                <ComboBox Name="StartupScope" Style="{StaticResource Field}" SelectionChanged="ScopeChanged">
+                  <ComboBoxItem Content="不恢复历史照片" />
+                  <ComboBoxItem Content="只恢复当天照片" />
+                  <ComboBoxItem Content="恢复最近照片（最多200张）" />
+                  <ComboBoxItem Content="只恢复当前课程（等待ClassIsland联动）" IsEnabled="False" />
+                </ComboBox>
+                <TextBlock Text="下次启动生效，不删除任何照片；本次新拍照片仍正常加入相册。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="11" Margin="0,9,0,0" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <scan:ScanSettingsView x:Name="ScanningSection" Visibility="Collapsed" />
+        <ScrollViewer Name="CameraSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="摄像头默认设置" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="启动时使用上次选择的设备与参数。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <capture:CameraPanel x:Name="CameraDefaults" />
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="连接诊断" FontWeight="SemiBold" />
+                <TextBlock Text="连接成功以收到有效帧为准。诊断包含设备、原生档位、采集路径及错误码。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,9,0,6" />
+                <Button Content="打开诊断文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Click="OpenDiagnostics" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <prefs:AppearanceSettingsView x:Name="AppearanceSection" Visibility="Collapsed" />
+        <ContentControl Name="HelperSection" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <ScrollViewer Name="AnnotationSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="批注" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="手掌橡皮与清空操作，设置会自动保存。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Text="{Binding Value, ElementName=PalmThreshold, StringFormat='{}{0:0} DIP'}" />
+                  <TextBlock Text="手掌橡皮触发阈值" FontWeight="SemiBold" />
+                </DockPanel>
+                <c:TouchSlider x:Name="PalmThreshold" Minimum="30" Maximum="260" TickFrequency="5" IsSnapToTickEnabled="True" Style="{StaticResource SettingsSlider}" Height="36" ValueChanged="PalmSettingChanged" AutomationProperties.Name="手掌橡皮触发阈值" />
+                <TextBlock Text="触摸接触面积达到该尺寸时判定为手掌，直接作为橡皮擦除而不写字（30–260 DIP）。手指正常书写不受影响。" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Text="{Binding Value, ElementName=PalmSize, StringFormat='{}{0:0} DIP'}" />
+                  <TextBlock Text="手掌橡皮默认大小" FontWeight="SemiBold" />
+                </DockPanel>
+                <c:TouchSlider x:Name="PalmSize" Minimum="40" Maximum="320" TickFrequency="10" IsSnapToTickEnabled="True" Style="{StaticResource SettingsSlider}" Height="36" ValueChanged="PalmSettingChanged" AutomationProperties.Name="手掌橡皮默认大小" />
+                <TextBlock Text="手掌落下时橡皮圆的直径（40–320 DIP），越大一次擦除范围越广。" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="手掌橡皮校准" FontWeight="SemiBold" />
+                <TextBlock Text="按提示把整个手掌压在屏幕上，测量当前触屏实际报告的接触面积，自动给出更合适的触发阈值与默认大小。" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,10" />
+                <Button x:Name="PalmCalibrationButton" Content="开始手掌校准…" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Click="StartPalmCalibration" AutomationProperties.Name="开始手掌校准" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+        <ScrollViewer Name="AboutSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel MaxWidth="560" HorizontalAlignment="Stretch">
+            <TextBlock Text="关于" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="版本信息与软件更新。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}" Padding="20,22,20,18">
+              <StackPanel HorizontalAlignment="Center">
+                <Border Width="96" Height="96" CornerRadius="26" Background="{DynamicResource SelectionBackground}">
+                  <Image Name="AboutLogo" Source="Assets/Wangshu.png" Width="74" Height="74" RenderOptions.BitmapScalingMode="HighQuality" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="望舒展台" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,0" />
+                <Border Background="{DynamicResource SelectionBackground}" CornerRadius="11" Padding="11,3" HorizontalAlignment="Center" Margin="0,8,0,0">
+                  <TextBlock Name="AboutVersion" Text="版本 v0.1.8-dev" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                </Border>
+                <TextBlock Text="实况采集 · 拍照讲解 · 触控批注" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,10,0,0" />
+                <TextBlock Text="课堂里的每一页，都清楚从容。" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Opacity="0.88" Margin="0,4,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}" Padding="18,16,18,15">
+              <StackPanel>
+                <DockPanel>
+                  <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource SelectionBackground}" DockPanel.Dock="Left" Margin="0,0,12,0">
+                    <c:LineIcon Kind="Import" Width="18" Height="18" Foreground="{DynamicResource AccentVioletText}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="软件更新" FontWeight="SemiBold" FontSize="13.5" />
+                    <TextBlock Text="从 GitHub Releases 获取最新版本，自动下载并安装；更新不会改动现有设置与照片。" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="16" />
+                  </StackPanel>
+                </DockPanel>
+                <Border Height="1" Background="{DynamicResource SurfaceBorder}" Margin="0,13,0,13" />
+                <DockPanel>
+                  <Button x:Name="CheckUpdateButton" Content="检查更新" c:ButtonGlyph.Icon="Import" Style="{StaticResource SmallButton}" Background="{DynamicResource SelectionBackground}" Foreground="{DynamicResource AccentVioletText}" FontWeight="SemiBold" MinHeight="44" MinWidth="118" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Click="CheckUpdate" AutomationProperties.Name="检查更新" />
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="UpdateStatus" Text="当前版本 v0.1.8-dev" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" />
+                    <TextBlock x:Name="UpdateDetail" Text="点击右侧按钮检查是否有新版本。" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="16" />
+                  </StackPanel>
+                </DockPanel>
+                <StackPanel x:Name="UpdateProgressPanel" Visibility="Collapsed" Margin="0,13,0,0">
+                  <ProgressBar x:Name="UpdateProgressBar" Style="{StaticResource UpdateProgress}" Value="0" Height="8" />
+                  <DockPanel Margin="0,7,0,0">
+                    <TextBlock x:Name="UpdatePercent" DockPanel.Dock="Right" Text="0%" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Margin="10,0,0,0" />
+                    <TextBlock x:Name="UpdatePhase" Text="" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" />
+                  </DockPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+            <TextBlock Text="GPLv3 开源许可 · Copyright 2026 Wangshu-View" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <DockPanel Grid.Row="1" Margin="0,8,0,0">
+          <Button Content="关闭" c:ButtonGlyph.Icon="Check" ToolTip="设置会自动保存" Style="{StaticResource SmallButton}" Background="{DynamicResource DockActionBackground}" MinWidth="84" MinHeight="44" DockPanel.Dock="Right" Click="Done" />
+          <TextBlock Text="设置会自动保存" Foreground="{DynamicResource TextSecondary}" FontSize="11" VerticalAlignment="Center" />
+        </DockPanel>
+      </Grid>
+    </Grid>
+    <Grid Name="IntroLayer" Visibility="Collapsed" Background="#F8FBFF" IsHitTestVisible="True">
+      <Grid Name="IntroLogoRoot" Width="150" Height="150" HorizontalAlignment="Center" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+        <UIElement.RenderTransform>
+          <TransformGroup>
+            <ScaleTransform x:Name="IntroScale" ScaleX="1" ScaleY="1" />
+            <TranslateTransform x:Name="IntroTranslate" X="0" Y="0" />
+          </TransformGroup>
+        </UIElement.RenderTransform>
+        <Viewbox Stretch="Uniform">
+          <Canvas Width="256" Height="256">
+            <Path x:Name="IntroOutline" Data="M223,53 L210,48 L186,50 L129,60 L111,65 L100,71 L89,87 L69,140 L68,149 L75,163 L86,174 L99,183 L112,189 L131,193 L155,191 L182,179 L199,161 L211,136 L227,65 Z M115,27 L83,37 L64,49 L46,66 L36,79 L23,104 L18,121 L17,139 L20,155 L29,176 L41,193 L54,206 L68,216 L87,225 L107,230 L126,231 L154,226 L177,216 L204,194 L222,167 L218,165 L199,182 L175,195 L157,200 L135,201 L118,198 L96,189 L80,177 L70,166 L61,151 L56,134 L55,118 L59,98 L72,73 L93,51 L116,37 L135,31 L134,27 Z" Fill="#00FFFFFF" Stroke="{DynamicResource AccentViolet}" StrokeThickness="6" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+            <Image x:Name="IntroFill" Source="Assets/Wangshu.png" Width="256" Height="256" Opacity="0" RenderOptions.BitmapScalingMode="HighQuality" />
+          </Canvas>
+        </Viewbox>
+      </Grid>
+    </Grid>
   </Grid>
- </Grid>
 </Window>

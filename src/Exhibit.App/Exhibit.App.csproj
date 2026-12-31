@@ -1,17 +1,79 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework><UseWPF>true</UseWPF><StartupObject>Exhibit.App.Program</StartupObject>
-    <Version>0.1.6</Version><InformationalVersion>0.1.6-sound-refresh</InformationalVersion>
-    <ApplicationIcon>Assets/Wangshu.ico</ApplicationIcon><AssemblyTitle>望舒展台</AssemblyTitle><Product>望舒展台 · Wangshu View</Product><Description>望舒展台 / Wangshu View</Description><AssemblyName>Exhibit</AssemblyName><ApplicationManifest>app.manifest</ApplicationManifest>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <StartupObject>Exhibit.App.Program</StartupObject>
+    <AssemblyName>Exhibit</AssemblyName>
+    <RootNamespace>Exhibit.App</RootNamespace>
+    <Version>0.1.8-dev</Version>
+    <InformationalVersion>0.1.8-dev</InformationalVersion>
+    <AssemblyTitle>望舒展台</AssemblyTitle>
+    <Product>望舒展台 · Wangshu View</Product>
+    <Description>望舒展台 / Wangshu View</Description>
+    <ApplicationIcon>Assets\Wangshu.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Nullable>annotations</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS>false</CSWINRT_USE_WINDOWS_UI_XAML_PROJECTIONS>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../Exhibit.Core/Exhibit.Core.csproj" /><ProjectReference Include="../Exhibit.Scanning/Exhibit.Scanning.csproj"/></ItemGroup>
-  <ItemGroup><Resource Include="Assets/Wangshu.ico"/><Resource Include="Assets/Wangshu.png"/></ItemGroup>
-  <ItemGroup><Content Include="Assets/Audio/NOTICE.md" CopyToOutputDirectory="PreserveNewest" TargetPath="THIRD-PARTY-AUDIO.txt"/></ItemGroup>
   <ItemGroup>
-    <Content Include="Annotations/Native/win-x64/WangshuInkModeler.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="WangshuInkModeler.dll"/>
-    <Content Include="Annotations/Native/NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="THIRD-PARTY-INK.txt"/>
-    <Content Include="NativeRuntime/win-x64/*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)"/>
-    <Content Include="NativeRuntime/SOURCE.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="VC-RUNTIME-SOURCE.json"/>
-    <Content Include="Diagnostics/CollectDiagnostics.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="生成诊断包.cmd"/>
+    <ProjectReference Include="../Exhibit.Core/Exhibit.Core.csproj" />
+    <ProjectReference Include="../Exhibit.Scanning/Exhibit.Scanning.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="OpenCvSharp5" Version="5.0.0.20261107" />
+    <PackageReference Include="OpenCvSharp5.runtime.win.slim" Version="5.0.0.20261107" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="Assets/Audio/NOTICE.md" CopyToOutputDirectory="PreserveNewest" TargetPath="THIRD-PARTY-AUDIO.txt" />
+    <Content Include="Annotations/Native/win-x64/WangshuInkModeler.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="WangshuInkModeler.dll" />
+    <Content Include="Annotations/Native/NOTICE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="THIRD-PARTY-INK.txt" />
+    <Content Include="NativeRuntime/win-x64/*.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)" />
+    <Content Include="NativeRuntime/SOURCE.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="VC-RUNTIME-SOURCE.json" />
+    <Content Include="Diagnostics/CollectDiagnostics.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="生成诊断包.cmd" />
+  </ItemGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Remove="Album/AlbumView.xaml" />
+    <Page Remove="Annotations/PalmCalibrationWindow.xaml" />
+    <Page Remove="Update/UpdateProgressWindow.xaml" />
+    <Page Remove="Compare/CompareView.xaml" />
+    <Page Remove="Assistant/AssistantSettingsView.xaml" />
+    <Page Remove="Capture/CameraPanel.xaml" />
+    <Page Remove="Capture/FocusCalibrationWindow.xaml" />
+    <Page Remove="Capture/WaitingCameraView.xaml" />
+    <Page Remove="MainWindow.xaml" />
+    <Page Remove="Preferences/AppearanceSettingsView.xaml" />
+    <Page Remove="SettingsWindow.xaml" />
+    <Page Remove="Startup/LighthouseIllustration.xaml" />
+    <Page Remove="Startup/StartupCard.xaml" />
+    <Page Remove="Themes/Controls.xaml" />
+    <Page Remove="Themes/Palette.xaml" />
+    <ApplicationDefinition Include="App.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="app.xaml" />
+    <Page Include="Album/AlbumView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="album/albumview.xaml" />
+    <Page Include="Annotations/PalmCalibrationWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="annotations/palmcalibrationwindow.xaml" />
+    <Page Include="Update/UpdateProgressWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="update/updateprogresswindow.xaml" />
+    <Page Include="Compare/CompareView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="compare/compareview.xaml" />
+    <Page Include="Assistant/AssistantSettingsView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="assistant/assistantsettingsview.xaml" />
+    <Page Include="Capture/CameraPanel.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/camerapanel.xaml" />
+    <Page Include="Capture/FocusCalibrationWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/focuscalibrationwindow.xaml" />
+    <Page Include="Capture/WaitingCameraView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/waitingcameraview.xaml" />
+    <Page Include="MainWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="mainwindow.xaml" />
+    <Page Include="Preferences/AppearanceSettingsView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="preferences/appearancesettingsview.xaml" />
+    <Page Include="SettingsWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="settingswindow.xaml" />
+    <Page Include="Startup/LighthouseIllustration.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="startup/lighthouseillustration.xaml" />
+    <Page Include="Startup/StartupCard.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="startup/startupcard.xaml" />
+    <Page Include="Themes/Controls.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="themes/controls.xaml" />
+    <Page Include="Themes/Palette.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="themes/palette.xaml" />
+    <Resource Remove="Assets/Wangshu.ico" />
+    <Resource Remove="Assets/Wangshu.png" />
+    <Resource Include="Assets/Wangshu.ico" LogicalName="assets/wangshu.ico" />
+    <Resource Include="Assets/Wangshu.png" LogicalName="assets/wangshu.png" />
   </ItemGroup>
 </Project>

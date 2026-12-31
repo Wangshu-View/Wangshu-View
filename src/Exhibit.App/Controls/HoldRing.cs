@@ -71,7 +71,7 @@ public sealed class HoldRing : FrameworkElement
 		};
 		if (num3 >= 0.999)
 		{
-			dc.DrawEllipse(null!, pen, center, radius, radius);
+			dc.DrawEllipse((Brush)null, pen, center, radius, radius);
 			return;
 		}
 		double num5 = -90.0 + Rotation;
@@ -85,7 +85,7 @@ public sealed class HoldRing : FrameworkElement
 			streamGeometryContext.ArcTo(endPoint, new Size(radius, radius), 0.0, num6 > 180.0, SweepDirection.Clockwise, isStroked: true, isSmoothJoin: false);
 		}
 		geometry.Freeze();
-		dc.DrawGeometry(null!, pen, (Geometry)geometry);
+		dc.DrawGeometry((Brush)null, pen, (Geometry)geometry);
 	}
 
 	private static Point PointOnCircle(Point center, double radius, double degrees)
