@@ -175,6 +175,7 @@ struct RenderCtx {
 	ComPtr<ID3D11VertexShader> quadVs;
 	ComPtr<ID3D11PixelShader> quadPs;
 	ComPtr<ID3D11InputLayout> quadLayout;
+	ComPtr<ID3D11InputLayout> ringLayout;
 	ComPtr<ID3D11VertexShader> ringVs;
 	ComPtr<ID3D11PixelShader> ringPs;
 	ComPtr<ID3D11Texture2D> whiteTex;
@@ -292,6 +293,13 @@ static bool InitDevice(RenderCtx& r) {
 	if (!Compile(kRingVs, "vs_5_0", &vsb) || !Compile(kRingPs, "ps_5_0", &psb)) return false;
 	r.dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &r.ringVs);
 	r.dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &r.ringPs);
+	{
+		// 橡皮环顶点只有 2 个 float（quadVb 步长 8 字节）；误用 quadLayout(16 字节) 会让末顶点越界，环被裁成半个
+		D3D11_INPUT_ELEMENT_DESC rIl[] = {
+			{ "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
+		};
+		r.dev->CreateInputLayout(rIl, 1, vsb->GetBufferPointer(), vsb->GetBufferSize(), &r.ringLayout);
+	}
 	if (!Compile(kQuadVs, "vs_5_0", &vsb) || !Compile(kQuadPs, "ps_5_0", &psb)) return false;
 	r.dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &r.quadVs);
 	r.dev->CreatePixelShader(psb->GetBufferPointer(), psb->GetBufferSize(), nullptr, &r.quadPs);
@@ -513,7 +521,7 @@ static void RecordLiveLatency(RenderCtx& r, double livePendingArr, double livePe
 
 // 橡皮光标环（屏幕像素坐标，调用方负责已设置好裁剪/目标）
 static void DrawEraserRing(RenderCtx& r, float cx, float cy, float rad) {
-	if (!r.ringVs || !r.ringPs || !r.quadLayout || rad <= 0.5f) return;
+	if (!r.ringVs || !r.ringPs || !r.ringLayout || rad <= 0.5f) return;
 	struct { float p0[4]; float p1[4]; float p2[4]; float screen[4]; } u;
 	float w = rad * 0.08f;
 	if (w < 1.5f) w = 1.5f;
@@ -525,7 +533,7 @@ static void DrawEraserRing(RenderCtx& r, float cx, float cy, float rad) {
 	r.ctx->UpdateSubresource(r.cb.Get(), 0, nullptr, &u, 0, 0);
 	UINT stride = 8, off = 0;
 	ID3D11Buffer* vb[] = { r.quadVb.Get() };
-	r.ctx->IASetInputLayout(r.quadLayout.Get());
+	r.ctx->IASetInputLayout(r.ringLayout.Get());
 	r.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	r.ctx->IASetVertexBuffers(0, 1, vb, &stride, &off);
 	r.ctx->VSSetShader(r.ringVs.Get(), nullptr, 0);

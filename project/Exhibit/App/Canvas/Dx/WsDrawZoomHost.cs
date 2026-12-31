@@ -355,6 +355,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		{
 			ProcessEvent(_events[i]);
 		}
+		// 擦除过程中也即时重建已提交墨迹层，拖动时就能看到被擦掉的部分（多条事件在批末合并成一次重建）
+		FlushEraseRebuild();
 	}
 
 	private static bool SameView(float[] a, float[] b, float eps)
@@ -786,9 +788,12 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			if (_eraseDoc != null && !_erasePalm && e.PointerId == _erasePid && !_gestureBlock)
 			{
 				double scale = ViewScaleOf(c);
+				DpiScale dpi = VisualTreeHelper.GetDpi(c);
 				double prev = _eraseRadiusDip;
 				if (_eraseDyn != null)
 				{
+					// 速度橡皮必须先把本点喂给动态模型（Observe），Advance 才会按移动速度放大/收缩半径
+					_eraseDyn.Observe(new Point(e.X / dpi.DpiScaleX, e.Y / dpi.DpiScaleY), e.TimeMs);
 					_eraseRadiusDip = _eraseDyn.Advance(e.TimeMs);
 				}
 				double use = Math.Max(prev, _eraseRadiusDip);
@@ -796,6 +801,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				_eraseDoc.Erase(_eraseLastPage, pt, use / scale);
 				_eraseLastPage = pt;
 				ShowRing(e.X, e.Y, _eraseRadiusDip);
+				FlushEraseRebuild();
 				_lastEventTime = e.TimeMs;
 			}
 			break;
@@ -866,6 +872,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				_eraseDoc.Erase(_eraseLastPage, pt, _eraseRadiusDip / scale);
 				_eraseLastPage = pt;
 				ShowRing(e.X, e.Y, _eraseRadiusDip);
+				FlushEraseRebuild();
 			}
 			break;
 		case WsDrawInputType.Up:

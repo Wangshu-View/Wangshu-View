@@ -500,6 +500,8 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 		{
 			ProcessEvent(_events[i], v);
 		}
+		// 擦除过程中即时重建当前窗格墨迹，拖动时即可见被擦掉的部分
+		FlushEraseRebuild();
 	}
 
 	private void PushPaneRect(int index, CompareView v)
@@ -988,9 +990,12 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 					return;
 				}
 				double scale = ViewScaleOf(c);
+				DpiScale dpi = VisualTreeHelper.GetDpi(v);
 				double prev = _eraseRadiusDip;
 				if (_eraseDyn != null)
 				{
+					// 速度橡皮：先 Observe 再 Advance，半径才随移动速度变化
+					_eraseDyn.Observe(new Point(e.X / dpi.DpiScaleX, e.Y / dpi.DpiScaleY), e.TimeMs);
 					_eraseRadiusDip = _eraseDyn.Advance(e.TimeMs);
 				}
 				double use = Math.Max(prev, _eraseRadiusDip);
@@ -998,6 +1003,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 				_eraseDoc.Erase(_eraseLastPage, pt, use / scale);
 				_eraseLastPage = pt;
 				ShowRing(_erasePane, e.X, e.Y, _eraseRadiusDip);
+				FlushEraseRebuild();
 				_lastEventTime = e.TimeMs;
 			}
 			break;
@@ -1085,6 +1091,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 					_eraseDoc.Erase(_eraseLastPage, pt, _eraseRadiusDip / scale);
 					_eraseLastPage = pt;
 					ShowRing(_erasePane, e.X, e.Y, _eraseRadiusDip);
+					FlushEraseRebuild();
 				}
 			}
 			break;
