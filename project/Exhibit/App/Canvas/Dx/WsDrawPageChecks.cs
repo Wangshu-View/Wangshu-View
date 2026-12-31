@@ -547,7 +547,7 @@ internal static class WsDrawPageChecks
 				canvas.SelectAnnotationTool(AnnotationTool.Eraser);
 				await Task.Delay(350);
 				eraserActive = overlay.IsActive && canvas.DxOverlayActive && overlay.Visibility == Visibility.Visible;
-				canvas.SelectAnnotationTool(AnnotationTool.Pen, hard with { Kind = BrushKind.Soft });
+				canvas.SelectAnnotationTool(AnnotationTool.Move);
 				softInactive = await WaitActive(false, 2000) && !canvas.DxOverlayActive && overlay.Visibility == Visibility.Collapsed;
 				canvas.SelectAnnotationTool(AnnotationTool.Pen, hard);
 				reactivatePass = await WaitActive(true, 4000);

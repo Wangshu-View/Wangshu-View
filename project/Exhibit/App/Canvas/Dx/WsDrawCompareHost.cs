@@ -81,6 +81,10 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 
 	private InkBuilder? _builder;
 
+	private readonly List<InkNode> _liveNodes = new List<InkNode>();
+
+	private readonly List<float> _liveFloats = new List<float>();
+
 	private int _builderPane = -1;
 
 	private WsDrawPointerKind _activeKind;
@@ -214,7 +218,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			{
 				return false;
 			}
-			if (c.Tool != AnnotationTool.Eraser && (c.Tool != AnnotationTool.Pen || c.InkSettings.Kind != BrushKind.Hard))
+			if (c.Tool != AnnotationTool.Pen && c.Tool != AnnotationTool.Eraser)
 			{
 				return false;
 			}
@@ -838,13 +842,17 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 	private void SyncCursorMode(CompareView v)
 	{
 		bool eraser = false;
+		bool soft = false;
 		for (int i = 0; i < _paneCount; i++)
 		{
 			ZoomCanvas? c = _panes[i].Canvas;
 			if (c != null && c.Tool == AnnotationTool.Eraser)
 			{
 				eraser = true;
-				break;
+			}
+			else if (c != null && c.Tool == AnnotationTool.Pen && c.InkSettings.Kind == BrushKind.Soft)
+			{
+				soft = true;
 			}
 		}
 		if (eraser != _crosshairOn)
@@ -852,7 +860,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			_crosshairOn = eraser;
 			SetCrosshair(eraser);
 		}
-		bool wantLive = !eraser;
+		bool wantLive = !eraser && !soft;
 		if (wantLive != _liveEnabledSet)
 		{
 			_liveEnabledSet = wantLive;
@@ -1227,6 +1235,23 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 		float? pressure = e.Kind == WsDrawPointerKind.Pen ? e.Pressure : (float?)null;
 		_builder.Append(new InkSample[] { new InkSample(pt, screen, e.TimeMs, pressure) });
 		_lastEventTime = e.TimeMs;
+		if (_builder.Settings.Kind == BrushKind.Soft)
+		{
+			PushSoftLive(paneIndex);
+		}
+	}
+
+	private void PushSoftLive(int paneIndex)
+	{
+		if (_builder == null)
+		{
+			return;
+		}
+		_liveNodes.Clear();
+		_builder.CopyRenderedNodes(_liveNodes);
+		_liveFloats.Clear();
+		WsDrawInkBridge.AppendNodes(_liveNodes.ToArray(), _builder.Settings.Color, _liveFloats);
+		SetLiveInstances(paneIndex, _liveFloats.ToArray(), _liveFloats.Count);
 	}
 
 	private void CommitBuilder(int paneIndex)

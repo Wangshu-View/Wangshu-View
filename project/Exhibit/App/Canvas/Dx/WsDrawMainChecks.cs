@@ -245,8 +245,8 @@ internal static class WsDrawMainChecks
 					SavePng(f1, cw1, ch1, "D:/wb_test/main_eraser_scene.png");
 				}
 			}
-			// 4b) 切软笔：DX 停用、Popup 关闭、浮层回到 HostLayout
-			window.Surface.SelectAnnotationTool(AnnotationTool.Pen, window.Surface.InkSettings with { Kind = BrushKind.Soft });
+			// 4b) 切移动工具：DX 停用、Popup 关闭、浮层回到 HostLayout
+			window.Surface.SelectAnnotationTool(AnnotationTool.Move);
 			sw.Restart();
 			while (sw.ElapsedMilliseconds < 2500)
 			{

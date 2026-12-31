@@ -480,8 +480,8 @@ internal static class WsDrawCompareChecks
 				palmUndoOk = d2.Strokes.Count == 1 && host.PaneInstances(2) == paneInk2 && inkPU > 60;
 				debug += $"eraser stays={eraserStays} cut={eraserCut} undo={eraserUndo} palm={palmEraseOk} palmUndo={palmUndoOk} eraseCount={eraseCount} eraseInk={eraseInk} palmCount={palmCount} inkP={inkP} inkPU={inkPU} lastErr={host.LastError}; ";
 			}
-			// 软笔才回退；切回硬笔重接管
-			cmp.ApplyTool(AnnotationTool.Pen, hard with { Kind = BrushKind.Soft });
+			// 切到移动工具才回退；切回硬笔重接管
+			cmp.ApplyTool(AnnotationTool.Move, hard);
 			fallbackOk = await WaitUntil(() => !host.IsActive && !window.DxPopupActiveForTest && !cmp.CanvasAt(0)!.DxOverlayActive, 3000);
 			layerBackOnFallback = window.InterfaceLayer.Parent == window.HostLayout;
 			await Task.Delay(150);

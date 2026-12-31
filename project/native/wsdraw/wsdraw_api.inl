@@ -280,6 +280,24 @@ __declspec(dllexport) void __stdcall wsd_set_live_style(void* handle, float r, f
 	c->liveStyleSet = true;
 }
 
+// 托管驱动的实时层（软笔变半径）：用给定胶囊实例整体替换实时层，pane>=0 时指定多窗格所属窗格。
+// 实例布局与已提交层相同（10 float：Ax Ay Bx By r0 r1 RGBA，页面坐标、未预乘）。
+__declspec(dllexport) void __stdcall wsd_live_set_instances(void* handle, int pane, const float* instances, int count) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	if (count < 0) count = 0;
+	{
+		std::lock_guard<std::mutex> lk(c->liveMtx);
+		if (instances && count > 0) c->live.assign(instances, instances + (size_t)count * 10);
+		else c->live.clear();
+		c->liveVersion++;
+	}
+	if (pane >= 0 && pane < kMaxPanes) {
+		std::lock_guard<std::mutex> lk(c->mtx);
+		c->livePane = pane;
+	}
+}
+
 // 托管侧提交完工笔迹后清理实时层（下一笔重新开始）
 __declspec(dllexport) void __stdcall wsd_live_clear(void* handle) {
 	WsdCanvas* c = FromHandle(handle);

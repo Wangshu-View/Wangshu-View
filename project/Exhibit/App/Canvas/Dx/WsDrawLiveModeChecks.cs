@@ -38,18 +38,35 @@ internal static class WsDrawLiveModeChecks
 		return n;
 	}
 
+	private static int CountLime(byte[] bgra)
+	{
+		int n = 0;
+		for (int i = 0; i + 3 < bgra.Length; i += 4)
+		{
+			int b = bgra[i], g = bgra[i + 1], r = bgra[i + 2];
+			if (g > 140 && g - r > 70 && g - b > 70)
+			{
+				n++;
+			}
+		}
+		return n;
+	}
+
 	public static async Task<int> RunAsync(string reportPath)
 	{
 		Environment.SetEnvironmentVariable("WS_INK_DX", "1");
 		Application? app = Application.Current;
 		StringBuilder log = new StringBuilder();
-		bool softInactive = false;
+		bool softActive = false;
 		bool eraserActive = false;
 		bool popupOk = false;
 		bool viewKept = false;
 		bool imageShown = false;
 		bool frameUpdated = false;
-		bool softFallback = false;
+		bool softStays = false;
+		bool softLiveOk = false;
+		bool softCommitOk = false;
+		bool softCleanOk = false;
 		bool reactivated = false;
 		bool pass = false;
 		MainWindow? window = null;
@@ -88,7 +105,57 @@ internal static class WsDrawLiveModeChecks
 			window.Surface.Fit();
 			await Task.Delay(400);
 			Matrix v0 = window.Surface.CanvasViewMatrix;
-			softInactive = !window.DxOverlayActiveForTest && !window.DxPopupActiveForTest;
+			softActive = window.DxOverlayActiveForTest && window.DxPopupActiveForTest;
+			{
+				// 软笔 DX 原生：托管驱动变半径实时层，收笔提交后实时层清空
+				WsDrawZoomHost? h0 = window.DxOverlayHost;
+				if (h0 != null && h0.IsActive && h0.TryGetClientOrigin(out int ox0, out int oy0))
+				{
+					window.Surface.SelectAnnotationTool(AnnotationTool.Pen, new BrushSettings(BrushKind.Soft, Colors.Lime, 5.0));
+					await Task.Delay(250);
+					double[] st0 = h0.GetStats();
+					int cw0 = (int)st0[4], ch0 = (int)st0[5];
+					byte[] before = new byte[cw0 * ch0 * 4];
+					h0.RequestCapture();
+					await Task.Run(() => h0.TakeCapture(before, cw0, ch0, 3000));
+					int limeBefore = CountLime(before);
+					IntPtr dev = WsDrawSyntheticInput.CreatePenDevice();
+					uint pid = 0x7A05;
+					int x0 = ox0 + (int)(cw0 * 0.30), y0 = oy0 + (int)(ch0 * 0.28);
+					int x1 = ox0 + (int)(cw0 * 0.58), y1 = oy0 + (int)(ch0 * 0.55);
+					bool iok = dev != IntPtr.Zero && WsDrawSyntheticInput.InjectPen(dev, pid, WsDrawSyntheticInput.DownFlags, x0, y0, 512);
+					for (int i = 1; iok && i <= 5; i++)
+					{
+						await Task.Delay(18);
+						int x = x0 + (x1 - x0) * i / 5;
+						int y = y0 + (y1 - y0) * i / 5;
+						iok = WsDrawSyntheticInput.InjectPen(dev, pid, WsDrawSyntheticInput.MoveFlags, x, y, 512);
+					}
+					await Task.Delay(70);
+					int liveInst = h0.GetLiveStats().Instances;
+					byte[] mid = new byte[cw0 * ch0 * 4];
+					h0.RequestCapture();
+					await Task.Run(() => h0.TakeCapture(mid, cw0, ch0, 3000));
+					int limeMid = CountLime(mid);
+					softLiveOk = iok && liveInst > 0 && limeMid > limeBefore + 100;
+					if (iok)
+					{
+						iok = WsDrawSyntheticInput.InjectPen(dev, pid, WsDrawSyntheticInput.UpFlags, x1, y1, 512);
+					}
+					if (dev != IntPtr.Zero)
+					{
+						WsDrawSyntheticInput.Destroy(dev);
+					}
+					await Task.Delay(420);
+					byte[] after = new byte[cw0 * ch0 * 4];
+					h0.RequestCapture();
+					await Task.Run(() => h0.TakeCapture(after, cw0, ch0, 3000));
+					int limeAfter = CountLime(after);
+					softCleanOk = h0.GetLiveStats().Instances == 0 && !h0.GetLiveStats().Finished;
+					softCommitOk = iok && liveDoc.Strokes.Count == 1 && limeAfter > limeBefore + 100;
+					log.Append("softLive inst=" + liveInst + " mid=" + limeMid + " after=" + limeAfter + " strokes=" + liveDoc.Strokes.Count + " clean=" + softCleanOk + "; ");
+				}
+			}
 			window.Surface.SelectAnnotationTool(AnnotationTool.Eraser);
 			await Task.Delay(900);
 			WsDrawZoomHost? host = window.DxOverlayHost;
@@ -130,10 +197,10 @@ internal static class WsDrawLiveModeChecks
 					frameUpdated = Math.Abs(cr - 30) <= 12 && Math.Abs(cg - 180) <= 12 && Math.Abs(cb - 200) <= 12;
 					log.Append("center2=" + cr + "," + cg + "," + cb + " colorful1=" + colorful1 + "; ");
 				}
-				// 切回软笔应回退托管路径
+				// 切回软笔：现已由 DX 原生接管（软笔变半径实时层由托管驱动）
 				window.Surface.SelectAnnotationTool(AnnotationTool.Pen, new BrushSettings(BrushKind.Soft, Colors.RoyalBlue, 4.0));
 				await Task.Delay(500);
-				softFallback = !host.IsActive && !window.Surface.DxOverlayActive && !window.DxPopupActiveForTest;
+				softStays = host.IsActive && window.Surface.DxOverlayActive && window.DxPopupActiveForTest;
 				// 再切回橡皮：重新接管且视图与画面仍正常
 				window.Surface.SelectAnnotationTool(AnnotationTool.Eraser);
 				await Task.Delay(700);
@@ -157,10 +224,10 @@ internal static class WsDrawLiveModeChecks
 					enc.Save(fs);
 				}
 			}
-			pass = softInactive && eraserActive && popupOk && viewKept && imageShown && frameUpdated && softFallback && reactivated;
+			pass = softActive && softLiveOk && softCommitOk && softCleanOk && eraserActive && popupOk && viewKept && imageShown && frameUpdated && softStays && reactivated;
 			if (!pass)
 			{
-				log.Append($"softInactive={softInactive} eraserActive={eraserActive} popupOk={popupOk} viewKept={viewKept} imageShown={imageShown} frameUpdated={frameUpdated} softFallback={softFallback} reactivated={reactivated} err={host?.LastError}");
+				log.Append($"softActive={softActive} softLive={softLiveOk} softCommit={softCommitOk} softClean={softCleanOk} eraserActive={eraserActive} popupOk={popupOk} viewKept={viewKept} imageShown={imageShown} frameUpdated={frameUpdated} softStays={softStays} reactivated={reactivated} err={host?.LastError}");
 			}
 		}
 		catch (Exception ex)

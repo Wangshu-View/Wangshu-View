@@ -103,6 +103,9 @@ internal class WsDrawCanvasHost : HwndHost
 	private static extern void wsd_set_live_enable(IntPtr canvas, int on);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_live_set_instances(IntPtr canvas, int pane, float[]? instances, int count);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_live_clear(IntPtr canvas);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
@@ -756,6 +759,15 @@ internal class WsDrawCanvasHost : HwndHost
 		if (_canvas != IntPtr.Zero)
 		{
 			wsd_set_live_style(_canvas, r, g, b, a, radiusPage);
+		}
+	}
+
+	/// <summary>托管驱动的实时层（软笔变半径）：用胶囊实例整体替换实时层，pane>=0 指定对比窗格。</summary>
+	public void SetLiveInstances(int pane, float[] data, int floatCount)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_live_set_instances(_canvas, pane, floatCount > 0 ? data : null, floatCount / 10);
 		}
 	}
 
