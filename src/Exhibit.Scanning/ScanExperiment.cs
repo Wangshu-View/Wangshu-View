@@ -151,46 +151,183 @@ public static class ScanExperiment
         Cv2.MorphologyEx(gray, background, MorphTypes.Close, kernel);
         Cv2.GaussianBlur(background, background, new Size(0, 0), radius);
         Cv2.Resize(background, fullBackground, image.Size(), 0, 0, InterpolationFlags.Linear);
-        var width = image.Width; var height = image.Height;
-        var row = new byte[width * 3];
-        var bgRow = new byte[width];
-        for (var y = 0; y < height; y++)
-        {
-            if (y % 64 == 0) ct.ThrowIfCancellationRequested();
-            Marshal.Copy(image.Ptr(y), row, 0, row.Length);
-            Marshal.Copy(fullBackground.Ptr(y), bgRow, 0, bgRow.Length);
-            for (var x = 0; x < width; x++)
-            {
-                var offset = x * 3;
-                var b = row[offset]; var g = row[offset + 1]; var r = row[offset + 2];
-                var luminance = 0.114 * b + 0.587 * g + 0.299 * r;
-                var paper = Math.Max(100, (int)bgRow[x]);
-                var normalized = options.PaperBrightness * Math.Pow(Math.Clamp(luminance / paper, 0, 1.06), 1 + options.InkStrength);
-                if(options.Preset==ScanPreset.Clean)
-                {
-                    // Continuous multitone contrast: whiten near-paper marks and
-                    // deepen ink without quantizing gray levels or colored marks.
-                    var tone=Math.Clamp((luminance/paper-0.10)/0.82,0,1);
-                    tone=tone*tone*(3-2*tone);
-                    var clean=options.PaperBrightness*Math.Pow(tone,1+2*options.InkStrength);
-                    var saturation=Math.Max(r,Math.Max(g,b))-Math.Min(r,Math.Min(g,b));
-                    var neutral=Math.Clamp(1-saturation/40.0,0,1);
-                    normalized=neutral*clean+(1-neutral)*normalized;
-                }
-                var gain = luminance < 1 ? 1 : Math.Clamp(((1 - options.BackgroundStrength) * luminance + options.BackgroundStrength * normalized) / luminance, options.Preset==ScanPreset.Clean?0.15:0.65, options.Preset==ScanPreset.Clean?2.5:1.6);
-                // Common channel gain protects hue; bound saturation of bright colors.
-                var maximum = Math.Max(r, Math.Max(g, b));
-                if (maximum > 0) gain = Math.Min(gain, 250.0 / maximum);
-                // Warm only bright, near-neutral paper, not a yellow cast over ink.
-                var chroma = maximum - Math.Min(r, Math.Min(g, b));
-                var warmth = options.Warmth * Math.Clamp(1 - chroma / 25.0, 0, 1) * Math.Clamp((luminance / paper - 0.7) / 0.25, 0, 1);
-                row[offset] = (byte)Math.Clamp((int)Math.Round(b * gain * (1 - 0.045 * warmth)), 0, 255);
-                row[offset + 1] = (byte)Math.Clamp((int)Math.Round(g * gain * (1 - 0.015 * warmth)), 0, 255);
-                row[offset + 2] = (byte)Math.Clamp((int)Math.Round(r * gain), 0, 255);
-            }
-            Marshal.Copy(row, 0, image.Ptr(y), row.Length);
-        }
+        EnhancePixels(image, fullBackground, options, ct);
     }
+
+    /// <summary>按行并行的指针直读 + 4096 档 LUT 像素增强（与逐像素公式数学等价）。</summary>
+    private static unsafe void EnhancePixels(Mat image, Mat paperMap, ScanOptions options, CancellationToken ct)
+    {
+        int width = image.Width;
+        int height = image.Height;
+        long stride = image.Step();
+        long paperStride = paperMap.Step();
+        byte* data = (byte*)image.Data;
+        byte* paper = (byte*)paperMap.Data;
+        const int LutSize = 4096;
+        double[] primaryLut = new double[LutSize];
+        double[] cleanLut = new double[LutSize];
+        double exponent = 1.0 + options.InkStrength;
+        double cleanExponent = 1.0 + 2.0 * options.InkStrength;
+        for (int i = 0; i < LutSize; i++)
+        {
+            double t = (double)i / (LutSize - 1);
+            primaryLut[i] = options.PaperBrightness * Math.Pow(t * 1.06, exponent);
+            cleanLut[i] = options.PaperBrightness * Math.Pow(t, cleanExponent);
+        }
+        bool clean = options.Preset == ScanPreset.Clean;
+        double backgroundStrength = options.BackgroundStrength;
+        double warmth = options.Warmth;
+        double lowClamp = clean ? 0.15 : 0.65;
+        double highClamp = clean ? 2.5 : 1.6;
+        double scaleLut = (LutSize - 1) / 1.06;
+        double scaleClean = LutSize - 1;
+        Parallel.For(0, height, new ParallelOptions
+        {
+            CancellationToken = ct,
+            MaxDegreeOfParallelism = Math.Min(Environment.ProcessorCount, 8)
+        }, row =>
+        {
+            if ((row & 63) == 0)
+            {
+                ct.ThrowIfCancellationRequested();
+            }
+            byte* line = data + row * stride;
+            byte* bg = paper + row * paperStride;
+            for (int j = 0; j < width; j++)
+            {
+                int idx = j * 3;
+                byte b = line[idx];
+                byte g = line[idx + 1];
+                byte r = line[idx + 2];
+                double luma = 0.114 * (double)(int)b + 0.587 * (double)(int)g + 0.299 * (double)(int)r;
+                int paperValue = bg[j];
+                if (paperValue < 100)
+                {
+                    paperValue = 100;
+                }
+                double raw = luma / (double)paperValue;
+                double ratio = raw;
+                if (ratio < 0.0)
+                {
+                    ratio = 0.0;
+                }
+                else if (ratio > 1.06)
+                {
+                    ratio = 1.06;
+                }
+                int lutIndex = (int)(ratio * scaleLut + 0.5);
+                if (lutIndex < 0)
+                {
+                    lutIndex = 0;
+                }
+                else if (lutIndex >= LutSize)
+                {
+                    lutIndex = LutSize - 1;
+                }
+                double tone = primaryLut[lutIndex];
+                int maxChannel = r > g ? (int)r : (int)g;
+                if (b > maxChannel)
+                {
+                    maxChannel = b;
+                }
+                int minChannel = r < g ? (int)r : (int)g;
+                if (b < minChannel)
+                {
+                    minChannel = b;
+                }
+                int satDiff = maxChannel - minChannel;
+                if (clean)
+                {
+                    double t = (raw - 0.1) / 0.82;
+                    if (t < 0.0)
+                    {
+                        t = 0.0;
+                    }
+                    else if (t > 1.0)
+                    {
+                        t = 1.0;
+                    }
+                    t = t * t * (3.0 - 2.0 * t);
+                    int ci = (int)(t * scaleClean + 0.5);
+                    if (ci < 0)
+                    {
+                        ci = 0;
+                    }
+                    else if (ci >= LutSize)
+                    {
+                        ci = LutSize - 1;
+                    }
+                    double chroma = 1.0 - (double)satDiff / 40.0;
+                    if (chroma < 0.0)
+                    {
+                        chroma = 0.0;
+                    }
+                    else if (chroma > 1.0)
+                    {
+                        chroma = 1.0;
+                    }
+                    tone = chroma * cleanLut[ci] + (1.0 - chroma) * tone;
+                }
+                double scale;
+                if (luma < 1.0)
+                {
+                    scale = 1.0;
+                }
+                else
+                {
+                    scale = ((1.0 - backgroundStrength) * luma + backgroundStrength * tone) / luma;
+                    if (scale < lowClamp)
+                    {
+                        scale = lowClamp;
+                    }
+                    else if (scale > highClamp)
+                    {
+                        scale = highClamp;
+                    }
+                }
+                if (maxChannel > 0)
+                {
+                    double cap = 250.0 / (double)maxChannel;
+                    if (scale > cap)
+                    {
+                        scale = cap;
+                    }
+                }
+                double warm = warmth * Math.Clamp(1.0 - (double)satDiff / 25.0, 0.0, 1.0) * Math.Clamp((raw - 0.7) / 0.25, 0.0, 1.0);
+                int outB = (int)Math.Round((double)(int)b * scale * (1.0 - 0.045 * warm));
+                if (outB < 0)
+                {
+                    outB = 0;
+                }
+                else if (outB > 255)
+                {
+                    outB = 255;
+                }
+                int outG = (int)Math.Round((double)(int)g * scale * (1.0 - 0.015 * warm));
+                if (outG < 0)
+                {
+                    outG = 0;
+                }
+                else if (outG > 255)
+                {
+                    outG = 255;
+                }
+                int outR = (int)Math.Round((double)(int)r * scale);
+                if (outR < 0)
+                {
+                    outR = 0;
+                }
+                else if (outR > 255)
+                {
+                    outR = 255;
+                }
+                line[idx] = (byte)outB;
+                line[idx + 1] = (byte)outG;
+                line[idx + 2] = (byte)outR;
+            }
+        });
+    }
+
     private static double Distance(Point2f a, Point2f b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
     private static void ValidateImage(Mat image)
     {
