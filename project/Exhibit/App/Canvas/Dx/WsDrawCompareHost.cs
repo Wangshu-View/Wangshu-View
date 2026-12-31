@@ -115,6 +115,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 	private float _hoverRadiusPx = -1f;
 
 	private bool _crosshairOn;
+	private bool _liveEnabledSet = true;
 
 	internal bool IsActive => _active;
 
@@ -381,6 +382,9 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			SyncPaneStyle(i);
 			RebuildPaneInk(i);
 		}
+		_crosshairOn = false;
+		_liveEnabledSet = false;
+		SetLiveEnabled(false);
 		SyncCursorMode(v);
 		ClearLive();
 		if (!IsStarted && !Start())
@@ -847,6 +851,12 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 		{
 			_crosshairOn = eraser;
 			SetCrosshair(eraser);
+		}
+		bool wantLive = !eraser;
+		if (wantLive != _liveEnabledSet)
+		{
+			_liveEnabledSet = wantLive;
+			SetLiveEnabled(wantLive);
 		}
 		PalmEraserPreference palm = PalmEraserSettings.Current;
 		float th = 0f;

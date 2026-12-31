@@ -100,6 +100,9 @@ internal class WsDrawCanvasHost : HwndHost
 	private static extern void wsd_set_live_style(IntPtr canvas, float r, float g, float b, float a, float radiusPage);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_set_live_enable(IntPtr canvas, int on);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_live_clear(IntPtr canvas);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
@@ -739,6 +742,15 @@ internal class WsDrawCanvasHost : HwndHost
 	}
 
 	/// <summary>启用原生实时层并设置画笔：颜色未预乘 0..1，半径单位页面像素。</summary>
+	/// <summary>实时层落墨开关；橡皮等非落墨工具下必须关闭并清空残留实时笔迹。</summary>
+	public void SetLiveEnabled(bool on)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_set_live_enable(_canvas, on ? 1 : 0);
+		}
+	}
+
 	public void SetLiveStyle(float r, float g, float b, float a, float radiusPage)
 	{
 		if (_canvas != IntPtr.Zero)

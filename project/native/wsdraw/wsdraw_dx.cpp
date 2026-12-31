@@ -262,6 +262,7 @@ struct WsdCanvas {
 	std::vector<float> live;
 	unsigned long long liveVersion = 0;
 	bool liveStyleSet = false;
+	std::atomic<bool> liveEnabled{ true };       // non-ink tools (eraser) disable live drawing
 	float liveColor[4] = { 0.10f, 0.12f, 0.16f, 1.0f };
 	float liveRadius = 3.0f;
 	std::atomic<bool> liveActive{ false };      // 正在写（UI 线程写，统计线程读）
@@ -471,6 +472,7 @@ static void LogLiveInput(WsdCanvas* c, int type, int kind, unsigned pid) {
 // 单页模式用全局 liveColor/liveRadius；多窗格模式用笔画所在窗格的样式与视图
 static void LiveInputInner(WsdCanvas* c, int type, int kind, unsigned pid, int flags, float x, float y, double eventMs) {
 	if ((flags & 1) != 0 || (flags & 8) != 0) return; // 橡皮端/掌托不画墨
+	if (!c->liveEnabled.load()) return;               // 橡皮工具等不落墨场景
 	double arrival = NowMs() - c->inT0;
 	if (type == 3) {
 		if (c->liveActive && c->livePtrId == (int)pid) {
@@ -2225,6 +2227,24 @@ __declspec(dllexport) int __stdcall wsd_input_stats(void* handle, double* out, i
 		out[9] = (double)c->inCount;
 	}
 	return 1;
+}
+
+// 实时层开关：橡皮工具下必须关闭，否则拖动擦除会被实时层画成墨迹；关闭时立即清空残留实时笔迹
+__declspec(dllexport) void __stdcall wsd_set_live_enable(void* handle, int on) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	c->liveEnabled = on ? true : false;
+	if (!on) {
+		{
+			std::lock_guard<std::mutex> lk(c->liveMtx);
+			c->live.clear();
+			c->liveVersion++;
+			c->livePendingArrMs = 0;
+			c->livePendingSampleMs = 0;
+		}
+		c->liveActive = false;
+		c->liveFinished = false;
+	}
 }
 
 // 实时层笔刷：颜色未预乘 0..1，半径单位页面像素；调用后实时层启用

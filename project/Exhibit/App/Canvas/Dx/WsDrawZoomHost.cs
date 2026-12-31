@@ -93,6 +93,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 	private float _hoverRadiusPx = -1f;
 
 	private bool _crosshairOn;
+	private bool _liveEnabledSet = true;
 
 	// 诊断/自检
 	internal bool IsActive => _active;
@@ -278,6 +279,9 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		SyncScene(c);
 		PushInitialView(c);
 		SyncStyle(c);
+		_crosshairOn = false;
+		_liveEnabledSet = true;
+		SetLiveEnabled(true);
 		SyncCursorMode(c);
 		RebuildInkFull();
 		ActiveChanged?.Invoke(true);
@@ -663,6 +667,13 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			_crosshairOn = eraser;
 			SetCrosshair(eraser);
 		}
+		// 橡皮工具下原生实时层必须停用，否则拖动擦除会被画成墨迹
+		bool wantLive = !eraser;
+		if (wantLive != _liveEnabledSet)
+		{
+			_liveEnabledSet = wantLive;
+			SetLiveEnabled(wantLive);
+		}
 		PalmEraserPreference palm = PalmEraserSettings.Current;
 		float th = 0f;
 		if (palm.Enabled)
@@ -726,6 +737,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			{
 				return;
 			}
+			ClearLiveSafe();
 			if (_builder != null)
 			{
 				// 书写中途按下橡皮：先取消这笔书写
