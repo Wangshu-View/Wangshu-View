@@ -1,73 +1,49 @@
-using System;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Windows.Threading;
 
 namespace Exhibit.App.Capture;
 
-public partial class WaitingCameraView : UserControl, IComponentConnector
+public partial class WaitingCameraView : UserControl
 {
-	private readonly Stopwatch _clock = new Stopwatch();
+    private readonly Stopwatch _clock = new();
+    private readonly DispatcherTimer _timer = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(50) };
+    private Window? _window;
 
-	private readonly DispatcherTimer _timer = new DispatcherTimer((DispatcherPriority)4)
-	{
-		Interval = TimeSpan.FromMilliseconds(50L)
-	};
+    public WaitingCameraView()
+    {
+        InitializeComponent();
+        _timer.Tick += (_, _) => Lighthouse.SetLight(_clock.Elapsed.TotalSeconds / 3);
+        IsVisibleChanged += (_, _) => UpdateAnimation();
+        Loaded += (_, _) =>
+        {
+            _window = Window.GetWindow(this);
+            if (_window is not null) _window.StateChanged += WindowStateChanged;
+            UpdateAnimation();
+        };
+        Unloaded += (_, _) =>
+        {
+            if (_window is not null) _window.StateChanged -= WindowStateChanged;
+            _window = null;
+            _timer.Stop();
+            _clock.Stop();
+        };
+    }
 
-	private Window? _window;
+    private void WindowStateChanged(object? sender, EventArgs e) => UpdateAnimation();
 
-	public WaitingCameraView()
-	{
-		InitializeComponent();
-		_timer.Tick += (object? _, EventArgs _) =>
-		{
-			Lighthouse.SetLight(_clock.Elapsed.TotalSeconds / 3.0);
-		};
-		IsVisibleChanged += (object _, DependencyPropertyChangedEventArgs _) =>
-		{
-			UpdateAnimation();
-		};
-		Loaded += (object _, RoutedEventArgs _) =>
-		{
-			_window = Window.GetWindow((DependencyObject)(object)this);
-			if (_window != null)
-			{
-				_window.StateChanged += WindowStateChanged;
-			}
-			UpdateAnimation();
-		};
-		Unloaded += (object _, RoutedEventArgs _) =>
-		{
-			if (_window != null)
-			{
-				_window.StateChanged -= WindowStateChanged;
-			}
-			_window = null;
-			_timer.Stop();
-			_clock.Stop();
-		};
-	}
-
-	private void WindowStateChanged(object? sender, EventArgs e)
-	{
-		UpdateAnimation();
-	}
-
-	private void UpdateAnimation()
-	{
-		if (IsLoaded && IsVisible)
-		{
-			Window? window = _window;
-			if ((window == null || (int)window.WindowState != 1) && SystemParameters.ClientAreaAnimation)
-			{
-				_clock.Start();
-				_timer.Start();
-				return;
-			}
-		}
-		_timer.Stop();
-		_clock.Stop();
-	}
+    private void UpdateAnimation()
+    {
+        if (IsLoaded && IsVisible && _window?.WindowState != WindowState.Minimized && SystemParameters.ClientAreaAnimation)
+        {
+            _clock.Start();
+            _timer.Start();
+        }
+        else
+        {
+            _timer.Stop();
+            _clock.Stop();
+        }
+    }
 }

@@ -1,300 +1,217 @@
-using System;
-using System.CodeDom.Compiler;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace Exhibit.App.Startup;
 
-public partial class StartupCard : UserControl, IComponentConnector
+public partial class StartupCard : UserControl
 {
-	internal const double AnimationMilliseconds = 820.0;
+    internal const double AnimationMilliseconds = 820;
+    internal const double MinimumDisplayMilliseconds = 960;
+    private readonly Stopwatch _animation = new();
+    private readonly Geometry _completeOutline;
+    private readonly Point[] _outlinePoints;
+    private readonly DispatcherTimer _lightTimer = new(DispatcherPriority.Render)
+    {
+        Interval = TimeSpan.FromMilliseconds(1000d / 30)
+    };
+    private bool _playing;
+    private bool _keepLightTurning;
+    private Action? _minimumShown;
 
-	internal const double MinimumDisplayMilliseconds = 960.0;
+    public StartupCard() : this(null) { }
 
-	private readonly Stopwatch _animation = new Stopwatch();
+    internal StartupCard(IReadOnlyDictionary<string, Brush>? themeBrushes)
+    {
+        if (themeBrushes is not null)
+            foreach (var (name, brush) in themeBrushes) Resources[name] = brush;
+        InitializeComponent();
+        _completeOutline = MoonOutline.Data;
+        var outlinePath = PathGeometry.CreateFromGeometry(_completeOutline);
+        _outlinePoints = new Point[101];
+        for (var index = 0; index < _outlinePoints.Length; index++)
+            outlinePath.GetPointAtFractionLength(index / 100d, out _outlinePoints[index], out _);
+        // Split the disconnected silhouettes in the approved image, including
+        // their antialiased edges. Moving the paper must not move any moon pixels.
+        (MoonImage.Source, PaperImage.Source) = SplitLogo((BitmapSource)CompleteLogo.Source);
+        _lightTimer.Tick += LightTick;
+        Unloaded += (_, _) => Stop();
+        SetFrame(AnimationMilliseconds);
+    }
 
-	private readonly Geometry _completeOutline;
+    internal void Play(bool keepLightTurning = false, Action? minimumShown = null)
+    {
+        Stop();
+        SetFrame(0);
+        _animation.Reset();
+        _keepLightTurning = keepLightTurning;
+        _minimumShown = minimumShown;
+        _playing = true;
+        CompositionTarget.Rendering += RenderFrame;
+    }
 
-	private readonly Point[] _outlinePoints;
+    private void RenderFrame(object? sender, EventArgs e)
+    {
+        // Start counting at the first render, not at window construction.
+        if (!_animation.IsRunning) _animation.Start();
+        var elapsed = _animation.Elapsed.TotalMilliseconds;
+        SetLogoFrame(Math.Min(elapsed, AnimationMilliseconds));
+        SetLightFrame(elapsed);
+        if (elapsed < AnimationMilliseconds) return;
+        // The logo is finished. Only the light remains animated, at 30 fps.
+        CompositionTarget.Rendering -= RenderFrame;
+        _lightTimer.Start();
+    }
 
-	private readonly DispatcherTimer _lightTimer = new DispatcherTimer((DispatcherPriority)7)
-	{
-		Interval = TimeSpan.FromMilliseconds(33.333333333333336)
-	};
+    private void LightTick(object? sender, EventArgs e)
+    {
+        var elapsed = _animation.Elapsed.TotalMilliseconds;
+        SetLightFrame(elapsed);
+        if (elapsed < MinimumDisplayMilliseconds) return;
+        var completed = _minimumShown;
+        _minimumShown = null;
+        completed?.Invoke();
+        if (!_keepLightTurning) Stop();
+    }
 
-	private bool _playing;
+    private void Stop()
+    {
+        if (!_playing) return;
+        CompositionTarget.Rendering -= RenderFrame;
+        _lightTimer.Stop();
+        _animation.Stop();
+        _playing = false;
+        _minimumShown = null;
+    }
 
-	private bool _keepLightTurning;
+    internal void SetFrame(double milliseconds)
+    {
+        SetLogoFrame(Math.Clamp(milliseconds, 0, AnimationMilliseconds));
+        SetLightFrame(Math.Max(0, milliseconds));
+    }
 
-	private Action? _minimumShown;
+    private void SetLogoFrame(double time)
+    {
+        var edgeProgress = Progress(time, 0, 205);
+        MoonOutline.Opacity = edgeProgress == 0 ? 0 : 1 - Ease(time, 195, 350);
+        if (edgeProgress > 0 && edgeProgress < 1)
+        {
+            var midpoint = (_outlinePoints.Length - 1) / 2d;
+            var start = midpoint * (1 - edgeProgress);
+            var end = midpoint * (1 + edgeProgress);
+            var geometry = new StreamGeometry();
+            using (var drawing = geometry.Open())
+            {
+                drawing.BeginFigure(OutlinePoint(start), false, false);
+                for (var index = (int)Math.Ceiling(start); index < end; index++)
+                    drawing.LineTo(_outlinePoints[index], true, false);
+                drawing.LineTo(OutlinePoint(end), true, false);
+            }
+            geometry.Freeze();
+            MoonOutline.Data = geometry;
+        }
+        else MoonOutline.Data = _completeOutline;
+        MoonImage.Opacity = Ease(time, 185, 345);
 
-	public StartupCard()
-		: this(null)
-	{
-	}
+        PaperImage.Opacity = Ease(time, 305, 420);
+        var paperSize = time < 515 ? Interpolate(.72, 1.075, Ease(time, 305, 515)) :
+            time < 625 ? Interpolate(1.075, .985, Ease(time, 515, 625)) :
+            Interpolate(.985, 1, Ease(time, 625, 725));
+        PaperScale.ScaleX = PaperScale.ScaleY = paperSize;
+        PaperPosition.Y = Interpolate(21, 0, Ease(time, 305, 515));
+        PaperRotation.Angle = time < 515 ? Interpolate(-7, 2, Ease(time, 305, 515)) :
+            Interpolate(2, 0, Ease(time, 515, 725));
 
-	internal StartupCard(IReadOnlyDictionary<string, Brush>? themeBrushes)
-	{
-		if (themeBrushes != null)
-		{
-			foreach (var (text2, val2) in themeBrushes)
-			{
-				Resources[(object)text2] = val2;
-			}
-		}
-		InitializeComponent();
-		_completeOutline = MoonOutline.Data;
-		PathGeometry val3 = PathGeometry.CreateFromGeometry(_completeOutline);
-		_outlinePoints = new Point[101];
-		Point val4 = default;
-		for (int i = 0; i < _outlinePoints.Length; i++)
-		{
-			val3.GetPointAtFractionLength((double)i / 100.0, out _outlinePoints[i], out val4);
-		}
-		Image moonImage = MoonImage;
-		Image paperImage = PaperImage;
-		(BitmapSource Moon, BitmapSource Paper) tuple = SplitLogo((BitmapSource)CompleteLogo.Source);
-		ImageSource item = (ImageSource)(object)tuple.Moon;
-		ImageSource item2 = (ImageSource)(object)tuple.Paper;
-		moonImage.Source = item;
-		paperImage.Source = item2;
-		_lightTimer.Tick += LightTick;
-		Unloaded += (object _, RoutedEventArgs _) =>
-		{
-			Stop();
-		};
-		SetFrame(820.0);
-	}
+        BrandName.Opacity = Ease(time, 115, 420);
+        BrandPosition.Y = 6 * (1 - Ease(time, 115, 420));
+        Signature.Opacity = .70 * BrandName.Opacity;
+        var settled = time >= 725;
+        CompleteLogo.Visibility = settled ? Visibility.Visible : Visibility.Hidden;
+        MoonImage.Visibility = PaperImage.Visibility = settled ? Visibility.Hidden : Visibility.Visible;
+    }
 
-	internal void Play(bool keepLightTurning = false, Action? minimumShown = null)
-	{
-		Stop();
-		SetFrame(0.0);
-		_animation.Reset();
-		_keepLightTurning = keepLightTurning;
-		_minimumShown = minimumShown;
-		_playing = true;
-		CompositionTarget.Rendering += RenderFrame;
-	}
+    private void SetLightFrame(double milliseconds)
+    {
+        // One uninterrupted horizontal revolution every 1.64 s, including after
+        // the logo has settled. No logo elements are reanimated while waiting.
+        Lighthouse.SetLight(milliseconds / (AnimationMilliseconds * 2));
+    }
 
-	private void RenderFrame(object? sender, EventArgs e)
-	{
-		if (!_animation.IsRunning)
-		{
-			_animation.Start();
-		}
-		double totalMilliseconds = _animation.Elapsed.TotalMilliseconds;
-		SetLogoFrame(Math.Min(totalMilliseconds, 820.0));
-		SetLightFrame(totalMilliseconds);
-		if (!(totalMilliseconds < 820.0))
-		{
-			CompositionTarget.Rendering -= RenderFrame;
-			_lightTimer.Start();
-		}
-	}
+    private static double Progress(double value, double start, double end)
+        => Math.Clamp((value - start) / (end - start), 0, 1);
 
-	private void LightTick(object? sender, EventArgs e)
-	{
-		double totalMilliseconds = _animation.Elapsed.TotalMilliseconds;
-		SetLightFrame(totalMilliseconds);
-		if (!(totalMilliseconds < 960.0))
-		{
-			Action? minimumShown = _minimumShown;
-			_minimumShown = null;
-			minimumShown?.Invoke();
-			if (!_keepLightTurning)
-			{
-				Stop();
-			}
-		}
-	}
+    private static double Ease(double value, double start, double end)
+    {
+        var t = Progress(value, start, end);
+        return t * t * (3 - 2 * t);
+    }
 
-	private void Stop()
-	{
-		if (_playing)
-		{
-			CompositionTarget.Rendering -= RenderFrame;
-			_lightTimer.Stop();
-			_animation.Stop();
-			_playing = false;
-			_minimumShown = null;
-		}
-	}
+    private static double Interpolate(double from, double to, double progress)
+        => from + (to - from) * progress;
 
-	internal void SetFrame(double milliseconds)
-	{
-		SetLogoFrame(Math.Clamp(milliseconds, 0.0, 820.0));
-		SetLightFrame(Math.Max(0.0, milliseconds));
-	}
+    private Point OutlinePoint(double index)
+    {
+        var lower = (int)index;
+        var upper = Math.Min(lower + 1, _outlinePoints.Length - 1);
+        return _outlinePoints[lower] + (_outlinePoints[upper] - _outlinePoints[lower]) * (index - lower);
+    }
 
-	private void SetLogoFrame(double time)
-	{
-		double num = Progress(time, 0.0, 205.0);
-		((UIElement)MoonOutline).Opacity = ((num == 0.0) ? 0.0 : (1.0 - Ease(time, 195.0, 350.0)));
-		if (num > 0.0 && num < 1.0)
-		{
-			double num2 = (double)(_outlinePoints.Length - 1) / 2.0;
-			double num3 = num2 * (1.0 - num);
-			double num4 = num2 * (1.0 + num);
-			StreamGeometry val = new StreamGeometry();
-			StreamGeometryContext val2 = val.Open();
-			try
-			{
-				val2.BeginFigure(OutlinePoint(num3), false, false);
-				for (int i = (int)Math.Ceiling(num3); (double)i < num4; i++)
-				{
-					val2.LineTo(_outlinePoints[i], true, false);
-				}
-				val2.LineTo(OutlinePoint(num4), true, false);
-			}
-			finally
-			{
-				((IDisposable)val2)?.Dispose();
-			}
-			((Freezable)val).Freeze();
-			MoonOutline.Data = (Geometry)(object)val;
-		}
-		else
-		{
-			MoonOutline.Data = _completeOutline;
-		}
-		((UIElement)MoonImage).Opacity = Ease(time, 185.0, 345.0);
-		((UIElement)PaperImage).Opacity = Ease(time, 305.0, 420.0);
-		double num5;
-		if (time < 515.0)
-		{
-			num5 = Interpolate(0.72, 1.075, Ease(time, 305.0, 515.0));
-		}
-		else
-		{
-			num5 = ((time < 625.0) ? Interpolate(1.075, 0.985, Ease(time, 515.0, 625.0)) : Interpolate(0.985, 1.0, Ease(time, 625.0, 725.0)));
-		}
-		ScaleTransform paperScale = PaperScale;
-		double scaleX = (PaperScale.ScaleY = num5);
-		paperScale.ScaleX = scaleX;
-		PaperPosition.Y = Interpolate(21.0, 0.0, Ease(time, 305.0, 515.0));
-		PaperRotation.Angle = ((time < 515.0) ? Interpolate(-7.0, 2.0, Ease(time, 305.0, 515.0)) : Interpolate(2.0, 0.0, Ease(time, 515.0, 725.0)));
-		((UIElement)BrandName).Opacity = Ease(time, 115.0, 420.0);
-		BrandPosition.Y = 6.0 * (1.0 - Ease(time, 115.0, 420.0));
-		((UIElement)Signature).Opacity = 0.7 * ((UIElement)BrandName).Opacity;
-		bool flag = time >= 725.0;
-		((UIElement)CompleteLogo).Visibility = (Visibility)(flag ? 0 : 2);
-		Image moonImage = MoonImage;
-		Image paperImage = PaperImage;
-		int num7 = (flag ? 1 : 0);
-		Visibility visibility = (Visibility)num7;
-		((UIElement)paperImage).Visibility = (Visibility)num7;
-		((UIElement)moonImage).Visibility = visibility;
-	}
+    private static (BitmapSource Moon, BitmapSource Paper) SplitLogo(BitmapSource logo)
+    {
+        var bitmap = new FormatConvertedBitmap(logo, PixelFormats.Bgra32, null, 0);
+        var width = bitmap.PixelWidth;
+        var height = bitmap.PixelHeight;
+        var stride = width * 4;
+        var pixels = new byte[stride * height];
+        bitmap.CopyPixels(pixels, stride, 0);
+        var labels = new byte[width * height];
+        var queue = new Queue<int>();
 
-	private void SetLightFrame(double milliseconds)
-	{
-		Lighthouse.SetLight(milliseconds / 1640.0);
-	}
+        void Mark(int index, byte label, bool silhouetteOnly)
+        {
+            if (labels[index] != 0 || silhouetteOnly && pixels[index * 4 + 3] < 8) return;
+            labels[index] = label;
+            queue.Enqueue(index);
+        }
 
-	private static double Progress(double value, double start, double end)
-	{
-		return Math.Clamp((value - start) / (end - start), 0.0, 1.0);
-	}
+        void Spread(bool silhouetteOnly)
+        {
+            while (queue.TryDequeue(out var index))
+            {
+                var label = labels[index];
+                var x = index % width;
+                if (x > 0) Mark(index - 1, label, silhouetteOnly);
+                if (x < width - 1) Mark(index + 1, label, silhouetteOnly);
+                if (index >= width) Mark(index - width, label, silhouetteOnly);
+                if (index < width * (height - 1)) Mark(index + width, label, silhouetteOnly);
+            }
+        }
 
-	private static double Ease(double value, double start, double end)
-	{
-		double num = Progress(value, start, end);
-		return num * num * (3.0 - 2.0 * num);
-	}
+        int Seed(int x, int y) => (y * height / 256) * width + x * width / 256;
+        Mark(Seed(35, 135), 1, true);
+        Mark(Seed(140, 115), 2, true);
+        Spread(true);
 
-	private static double Interpolate(double from, double to, double progress)
-	{
-		return from + (to - from) * progress;
-	}
+        // Assign the subpixel fringe to whichever opaque silhouette is closest.
+        for (var index = 0; index < labels.Length; index++)
+            if (labels[index] != 0) queue.Enqueue(index);
+        Spread(false);
 
-	private Point OutlinePoint(double index)
-	{
-		int num = (int)index;
-		int num2 = Math.Min(num + 1, _outlinePoints.Length - 1);
-		return _outlinePoints[num] + (_outlinePoints[num2] - _outlinePoints[num]) * (index - (double)num);
-	}
+        var moon = new byte[pixels.Length];
+        var paper = new byte[pixels.Length];
+        for (var index = 0; index < labels.Length; index++)
+            if (pixels[index * 4 + 3] != 0)
+                Array.Copy(pixels, index * 4, labels[index] == 1 ? moon : paper, index * 4, 4);
 
-	private static (BitmapSource Moon, BitmapSource Paper) SplitLogo(BitmapSource logo)
-	{
-		FormatConvertedBitmap bitmap = new FormatConvertedBitmap(logo, PixelFormats.Bgra32, (BitmapPalette)null, 0.0);
-		int width = ((BitmapSource)bitmap).PixelWidth;
-		int height = ((BitmapSource)bitmap).PixelHeight;
-		int stride = width * 4;
-		byte[] pixels = new byte[stride * height];
-		((BitmapSource)bitmap).CopyPixels((Array)pixels, stride, 0);
-		byte[] labels = new byte[width * height];
-		Queue<int> queue = new Queue<int>();
-		Mark(Seed(35, 135), 1, silhouetteOnly: true);
-		Mark(Seed(140, 115), 2, silhouetteOnly: true);
-		Spread(silhouetteOnly: true);
-		for (int i = 0; i < labels.Length; i++)
-		{
-			if (labels[i] != 0)
-			{
-				queue.Enqueue(i);
-			}
-		}
-		Spread(silhouetteOnly: false);
-		byte[] array = new byte[pixels.Length];
-		byte[] array2 = new byte[pixels.Length];
-		for (int j = 0; j < labels.Length; j++)
-		{
-			if (pixels[j * 4 + 3] != 0)
-			{
-				Array.Copy(pixels, j * 4, (labels[j] == 1) ? array : array2, j * 4, 4);
-			}
-		}
-		return (Moon: Create(array), Paper: Create(array2));
-		BitmapSource Create(byte[] layer)
-		{
-			BitmapSource val = BitmapSource.Create(width, height, ((BitmapSource)bitmap).DpiX, ((BitmapSource)bitmap).DpiY, PixelFormats.Bgra32, (BitmapPalette)null, (Array)layer, stride);
-			((Freezable)val).Freeze();
-			return val;
-		}
-		void Mark(int index, byte label, bool silhouetteOnly)
-		{
-			if (labels[index] == 0 && (!silhouetteOnly || pixels[index * 4 + 3] >= 8))
-			{
-				labels[index] = label;
-				queue.Enqueue(index);
-			}
-		}
-		int Seed(int x, int y)
-		{
-			return y * height / 256 * width + x * width / 256;
-		}
-		void Spread(bool silhouetteOnly)
-		{
-			int result;
-			while (queue.TryDequeue(out result))
-			{
-				byte label = labels[result];
-				int num = result % width;
-				if (num > 0)
-				{
-					Mark(result - 1, label, silhouetteOnly);
-				}
-				if (num < width - 1)
-				{
-					Mark(result + 1, label, silhouetteOnly);
-				}
-				if (result >= width)
-				{
-					Mark(result - width, label, silhouetteOnly);
-				}
-				if (result < width * (height - 1))
-				{
-					Mark(result + width, label, silhouetteOnly);
-				}
-			}
-		}
-	}
-
+        BitmapSource Create(byte[] layer)
+        {
+            var image = BitmapSource.Create(width, height, bitmap.DpiX, bitmap.DpiY, PixelFormats.Bgra32, null, layer, stride);
+            image.Freeze();
+            return image;
+        }
+        return (Create(moon), Create(paper));
+    }
 }

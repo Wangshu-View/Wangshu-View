@@ -1,165 +1,68 @@
-using System;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 
 namespace Exhibit.App.Controls;
 
+/// <summary>Static, cached circumferential gradient; no timer, bitmap or idle animation.</summary>
 public sealed class GradientRing : FrameworkElement
 {
-	[Serializable]
-	[CompilerGenerated]
-	private sealed class _003C_003Ec
-	{
-		public static readonly _003C_003Ec _003C_003E9 = new _003C_003Ec();
+    public static readonly DependencyProperty FirstProperty = Register(nameof(First), typeof(Color), Colors.CornflowerBlue);
+    public static readonly DependencyProperty SecondProperty = Register(nameof(Second), typeof(Color), Colors.MediumPurple);
+    public static readonly DependencyProperty ThirdProperty = Register(nameof(Third), typeof(Color), Colors.LightPink);
+    public static readonly DependencyProperty StrokeThicknessProperty = Register(nameof(StrokeThickness), typeof(double), 2.5);
+    private DrawingGroup? _drawing;
+    private Size _size;
+    private static DependencyProperty Register(string name, Type type, object value) =>
+        DependencyProperty.Register(name, type, typeof(GradientRing), new FrameworkPropertyMetadata(value,
+            FrameworkPropertyMetadataOptions.AffectsRender, (d, _) => ((GradientRing)d)._drawing = null));
+    public Color First { get => (Color)GetValue(FirstProperty); set => SetValue(FirstProperty, value); }
+    public Color Second { get => (Color)GetValue(SecondProperty); set => SetValue(SecondProperty, value); }
+    public Color Third { get => (Color)GetValue(ThirdProperty); set => SetValue(ThirdProperty, value); }
+    public double StrokeThickness { get => (double)GetValue(StrokeThicknessProperty); set => SetValue(StrokeThicknessProperty, value); }
 
-		public static PropertyChangedCallback _003C_003E9__6_0;
+    protected override void OnRender(DrawingContext dc)
+    {
+        var radius = Math.Min(ActualWidth, ActualHeight) / 2;
+        if (radius <= 0 || !double.IsFinite(StrokeThickness) || StrokeThickness <= 0) return;
+        if (_drawing is null || _size != RenderSize)
+        {
+            _size = RenderSize;
+            _drawing = new DrawingGroup();
+            using (var context = _drawing.Open())
+            {
+                // Overlap neighboring wedges slightly to avoid antialiasing seams.
+                const int segments = 180;
+                var inner = Math.Max(0, radius - StrokeThickness);
+                Point At(double angle, double r) => new(ActualWidth / 2 + Math.Cos(angle) * r, ActualHeight / 2 + Math.Sin(angle) * r);
+                for (var i = 0; i < segments; i++)
+                {
+                    var start = -Math.PI / 2 + i * Math.Tau / segments;
+                    var end = start + Math.Tau / segments + .002;
+                    var geometry = new StreamGeometry();
+                    using (var path = geometry.Open())
+                    {
+                        path.BeginFigure(At(start, radius), true, true);
+                        path.ArcTo(At(end, radius), new(radius, radius), 0, false, SweepDirection.Clockwise, true, false);
+                        path.LineTo(At(end, inner), true, false);
+                        path.ArcTo(At(start, inner), new(inner, inner), 0, false, SweepDirection.Counterclockwise, true, false);
+                    }
+                    geometry.Freeze();
+                    var brush = new SolidColorBrush(ColorAt((i + .5) / segments)); brush.Freeze();
+                    context.DrawGeometry(brush, null, geometry);
+                }
+            }
+            _drawing.Freeze();
+        }
+        dc.DrawDrawing(_drawing);
+    }
 
-		internal void _003CRegister_003Eb__6_0(DependencyObject d, DependencyPropertyChangedEventArgs _)
-		{
-			((GradientRing)(object)d)._drawing = null;
-		}
-	}
-
-	public static readonly DependencyProperty FirstProperty = Register("First", typeof(Color), Colors.CornflowerBlue);
-
-	public static readonly DependencyProperty SecondProperty = Register("Second", typeof(Color), Colors.MediumPurple);
-
-	public static readonly DependencyProperty ThirdProperty = Register("Third", typeof(Color), Colors.LightPink);
-
-	public static readonly DependencyProperty StrokeThicknessProperty = Register("StrokeThickness", typeof(double), 2.5);
-
-	private DrawingGroup? _drawing;
-
-	private Size _size;
-
-	public Color First
-	{
-		get
-		{
-			return (Color)GetValue(FirstProperty);
-		}
-		set
-		{
-			SetValue(FirstProperty, (object)value);
-		}
-	}
-
-	public Color Second
-	{
-		get
-		{
-			return (Color)GetValue(SecondProperty);
-		}
-		set
-		{
-			SetValue(SecondProperty, (object)value);
-		}
-	}
-
-	public Color Third
-	{
-		get
-		{
-			return (Color)GetValue(ThirdProperty);
-		}
-		set
-		{
-			SetValue(ThirdProperty, (object)value);
-		}
-	}
-
-	public double StrokeThickness
-	{
-		get
-		{
-			return (double)GetValue(StrokeThicknessProperty);
-		}
-		set
-		{
-			SetValue(StrokeThicknessProperty, (object)value);
-		}
-	}
-
-	private static DependencyProperty Register(string name, Type type, object value)
-	{
-		Type? typeFromHandle = typeof(GradientRing);
-		PropertyChangedCallback val = _003C_003Ec._003C_003E9__6_0;
-		if (val == null)
-		{
-			PropertyChangedCallback val2 = (DependencyObject d, DependencyPropertyChangedEventArgs _) =>
-			{
-				((GradientRing)(object)d)._drawing = null;
-			};
-			_003C_003Ec._003C_003E9__6_0 = val2;
-			val = val2;
-		}
-		return DependencyProperty.Register(name, type, typeFromHandle, (PropertyMetadata)new FrameworkPropertyMetadata(value, (FrameworkPropertyMetadataOptions)16, val));
-	}
-
-	protected override void OnRender(DrawingContext dc)
-	{
-		double num = Math.Min(ActualWidth, ActualHeight) / 2.0;
-		if (num <= 0.0 || !double.IsFinite(StrokeThickness) || StrokeThickness <= 0.0)
-		{
-			return;
-		}
-		if (_drawing == null || _size != RenderSize)
-		{
-			_size = RenderSize;
-			_drawing = new DrawingGroup();
-			DrawingContext val = _drawing.Open();
-			try
-			{
-				double num2 = Math.Max(0.0, num - StrokeThickness);
-				for (int i = 0; i < 180; i++)
-				{
-					double num3 = -Math.PI / 2.0 + (double)i * (Math.PI * 2.0) / 180.0;
-					double angle = num3 + Math.PI / 90.0 + 0.002;
-					StreamGeometry val2 = new StreamGeometry();
-					StreamGeometryContext val3 = val2.Open();
-					try
-					{
-						val3.BeginFigure(At(num3, num), true, true);
-						val3.ArcTo(At(angle, num), new Size(num, num), 0.0, false, (SweepDirection)1, true, false);
-						val3.LineTo(At(angle, num2), true, false);
-						val3.ArcTo(At(num3, num2), new Size(num2, num2), 0.0, false, (SweepDirection)0, true, false);
-					}
-					finally
-					{
-						((IDisposable)val3)?.Dispose();
-					}
-					((Freezable)val2).Freeze();
-					SolidColorBrush val4 = new SolidColorBrush(ColorAt(((double)i + 0.5) / 180.0));
-					((Freezable)val4).Freeze();
-					val.DrawGeometry((Brush)(object)val4, (Pen)null, (Geometry)(object)val2);
-				}
-			}
-			finally
-			{
-				((IDisposable)val)?.Dispose();
-			}
-			((Freezable)_drawing).Freeze();
-		}
-		dc.DrawDrawing((Drawing)(object)_drawing);
-		Point At(double num4, double r)
-		{
-			return new Point(ActualWidth / 2.0 + Math.Cos(num4) * r, ActualHeight / 2.0 + Math.Sin(num4) * r);
-		}
-	}
-
-	internal Color ColorAt(double position)
-	{
-		double num = (position - Math.Floor(position)) * 3.0;
-		Color[] array = new Color[4] { First, Second, Third, First };
-		int num2 = (int)num;
-		double num3 = num - (double)num2;
-		Color val = array[num2];
-		Color val2 = array[num2 + 1];
-		return Color.FromArgb((byte)Math.Round((double)(int)val.A + (double)(val2.A - val.A) * num3), (byte)Math.Round((double)(int)val.R + (double)(val2.R - val.R) * num3), (byte)Math.Round((double)(int)val.G + (double)(val2.G - val.G) * num3), (byte)Math.Round((double)(int)val.B + (double)(val2.B - val.B) * num3));
-	}
-
-	static GradientRing()
-	{
-	}
+    internal Color ColorAt(double position)
+    {
+        var scaled = (position - Math.Floor(position)) * 3;
+        var colors = new[] { First, Second, Third, First };
+        var index = (int)scaled; var t = scaled - index;
+        var a = colors[index]; var b = colors[index + 1];
+        return Color.FromArgb((byte)Math.Round(a.A + (b.A - a.A) * t), (byte)Math.Round(a.R + (b.R - a.R) * t),
+            (byte)Math.Round(a.G + (b.G - a.G) * t), (byte)Math.Round(a.B + (b.B - a.B) * t));
+    }
 }

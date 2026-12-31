@@ -1,420 +1,100 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
-using System.Threading;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Exhibit.Scanning.Experimental;
 using OpenCvSharp;
-
+using Exhibit.Scanning.Experimental;
 namespace Exhibit.App.Scanning;
 
+// Native image and model calls run only inside the supervised worker in production.
 internal static class ScanJobProcessor
 {
-	public static ScanVersion Process(ScanJob job, Dictionary<string, double> stages, CancellationToken ct, Action<string> progress, bool bypassModels = false, DocResPaperLight? paperLight = null)
-	{
-		Stopwatch stopwatch = Stopwatch.StartNew();
-		job.Options.Validate();
-		progress("decode-header");
-		if (new FileInfo(job.Source).Length > 128000000)
-		{
-			throw new NotSupportedException("原图超过128MB预算");
-		}
-		int num = 1;
-		using (FileStream fileStream = File.OpenRead(job.Source))
-		{
-			BitmapFrame val = BitmapDecoder.Create((Stream)fileStream, (BitmapCreateOptions)2, (BitmapCacheOption)2).Frames[0];
-			if ((long)((BitmapSource)val).PixelWidth * (long)((BitmapSource)val).PixelHeight > 40000000)
-			{
-				throw new NotSupportedException("原图超过4000万像素");
-			}
-			ImageMetadata metadata = ((ImageSource)val).Metadata;
-			BitmapMetadata val2 = (BitmapMetadata)(object)((metadata is BitmapMetadata) ? metadata : null);
-			if (val2 != null)
-			{
-				try
-				{
-					object query = val2.GetQuery("/app1/ifd/{ushort=274}");
-					if (query != null)
-					{
-						num = Convert.ToInt32(query);
-					}
-				}
-				catch (NotSupportedException)
-				{
-				}
-			}
-		}
-		if ((num < 1 || num > 8) ? true : false)
-		{
-			throw new NotSupportedException("方向标记无效");
-		}
-		byte[] array = File.ReadAllBytes(job.Source);
-		string sourceHash = Convert.ToHexString(SHA256.HashData(array));
-		ct.ThrowIfCancellationRequested();
-		progress("decode-pixels");
-		Mat val3 = Cv2.ImDecode(array, (ImreadModes)(-1));
-		try
-		{
-			if (val3.Empty() || val3.Depth() != 0 || (long)val3.Width * (long)val3.Height > 40000000)
-			{
-				throw new NotSupportedException("只支持8位图像及4000万像素以内输入");
-			}
-			int width = val3.Width;
-			int height = val3.Height;
-			Mat val4 = ToBgr(val3);
-			try
-			{
-				Mat val5 = Orient(val4, num);
-				try
-				{
-					((CvObject)val4).Dispose();
-					((CvObject)val3).Dispose();
-					stages["decodeOrientationMs"] = stopwatch.Elapsed.TotalMilliseconds;
-					stopwatch.Restart();
-					ct.ThrowIfCancellationRequested();
-					progress("detect");
-					Analysis analysis = (bypassModels ? ScanExperiment.AnalyzeTraditional(val5, ct) : ScanExperiment.Analyze(val5, ct, progress));
-					job.DetectionBackend = analysis.Backend;
-					job.DetectionNote = analysis.Reason;
-					stages["detectMs"] = stopwatch.Elapsed.TotalMilliseconds;
-					stopwatch.Restart();
-					if (bypassModels)
-					{
-						analysis = analysis with
-						{
-							Backend = analysis.Backend + "-worker-recovery",
-							Reason = "Model worker terminated; traditional detection used. " + analysis.Reason
-						};
-					}
-					if ((object)analysis.Recommended == null)
-					{
-						Point2f[] corners = new Point2f[4]
-						{
-							new Point2f(0f, 0f),
-							new Point2f((float)(val5.Width - 1), 0f),
-							new Point2f((float)(val5.Width - 1), (float)(val5.Height - 1)),
-							new Point2f(0f, (float)(val5.Height - 1))
-						};
-						analysis = analysis with
-						{
-							Recommended = new Candidate(corners, 0.0),
-							Backend = analysis.Backend + "-uncropped-no-boundary-v1",
-							Reason = "未确定纸面边界，已保留整幅继续处理。" + analysis.Reason
-						};
-					}
-					job.DetectionBackend = analysis.Backend;
-					job.DetectionNote = analysis.Reason;
-					Point2f[] corners2 = analysis.Recommended.Corners;
-					progress("warp");
-					Mat val6 = ScanExperiment.Correct(val5, corners2, ScanPreset.OriginalColor, 6000, 24000000L, ct);
-					try
-					{
-						stages["warpMs"] = stopwatch.Elapsed.TotalMilliseconds;
-						stopwatch.Restart();
-						((CvObject)val5).Dispose();
-						progress(job.Options.DocResPaperLight ? "enhance-docres" : "enhance");
-						ScanOptions options = (bypassModels ? (job.Options with
-						{
-							DocResPaperLight = false
-						}) : job.Options);
-						if (bypassModels && job.Options.DocResPaperLight)
-						{
-							job.PaperLight = new PaperLightReport(Applied: false, "fallback", "model-worker-terminated");
-						}
-						ScanExperiment.ApplyPreset(val6, options, ct, (PaperLightReport report) =>
-						{
-							job.PaperLight = report;
-						}, paperLight);
-						stages["enhanceMs"] = stopwatch.Elapsed.TotalMilliseconds;
-						stopwatch.Restart();
-						progress("encode");
-						byte[] array2 = default;
-						if (!Cv2.ImEncode(".png", val6, out array2, (ImageEncodingParam[])null))
-						{
-							throw new IOException("编码失败");
-						}
-						stages["encodeMs"] = stopwatch.Elapsed.TotalMilliseconds;
-						stopwatch.Restart();
-						ct.ThrowIfCancellationRequested();
-						progress("save-pending");
-						string path = ScanQueue.Manifest(job.Root, job.Source);
-						Directory.CreateDirectory(Path.GetDirectoryName(path));
-						string text = Path.Combine(Path.GetDirectoryName(path), job.Id.ToString() + ".png");
-						string path2 = text + ".pending";
-						try
-						{
-							using (FileStream fileStream2 = new FileStream(path2, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-							{
-								fileStream2.Write(array2);
-								fileStream2.Flush(flushToDisk: true);
-							}
-							ct.ThrowIfCancellationRequested();
-							Mat warp = Cv2.GetPerspectiveTransform((IEnumerable<Point2f>)corners2, (IEnumerable<Point2f>)new Point2f[4]
-							{
-								new Point2f(0f, 0f),
-								new Point2f((float)(val6.Width - 1), 0f),
-								new Point2f((float)(val6.Width - 1), (float)(val6.Height - 1)),
-								new Point2f(0f, (float)(val6.Height - 1))
-							});
-							try
-							{
-								double[] h = (from i in Enumerable.Range(0, 9)
-									select warp.At<double>(i / 3, i % 3)).ToArray();
-								double[] o = OrientationMatrix(width, height, num);
-								double[] array3 = (from i in Enumerable.Range(0, 9)
-									select Enumerable.Range(0, 3).Sum((int k) => h[i / 3 * 3 + k] * o[k * 3 + i % 3])).ToArray();
-								Mat val7 = new Mat(3, 3, MatType.CV_64FC1);
-								try
-								{
-									for (int num2 = 0; num2 < 9; num2++)
-									{
-										val7.Set<double>(num2 / 3, num2 % 3, array3[num2]);
-									}
-									Mat inverse = val7.Inv((DecompTypes)0).ToMat();
-									try
-									{
-										ScanOptions options2 = job.Options;
-										int orientation = num;
-										Func<Point2f, double[]> selector = (Point2f p) =>
-										{
-											return new double[2] { p.X, p.Y };
-										};
-										ScanVersion result = new ScanVersion(text, sourceHash, options2, orientation, corners2.Select(selector).ToArray(), DateTimeOffset.UtcNow, val6.Width, val6.Height, array3, (from i in Enumerable.Range(0, 9)
-											select inverse.At<double>(i / 3, i % 3)).ToArray()) with
-										{
-											Algorithm = analysis.Backend,
-											DetectionNote = analysis.Reason,
-											PaperLight = job.PaperLight
-										};
-										stages["saveMs"] = stopwatch.Elapsed.TotalMilliseconds;
-										return result;
-									}
-									finally
-									{
-										if (inverse != null)
-										{
-											((IDisposable)inverse).Dispose();
-										}
-									}
-								}
-								finally
-								{
-									((IDisposable)val7)?.Dispose();
-								}
-							}
-							finally
-							{
-								if (warp != null)
-								{
-									((IDisposable)warp).Dispose();
-								}
-							}
-						}
-						catch
-						{
-							if (File.Exists(path2))
-							{
-								File.Delete(path2);
-							}
-							throw;
-						}
-					}
-					finally
-					{
-						((IDisposable)val6)?.Dispose();
-					}
-				}
-				finally
-				{
-					((IDisposable)val5)?.Dispose();
-				}
-			}
-			finally
-			{
-				((IDisposable)val4)?.Dispose();
-			}
-		}
-		finally
-		{
-			((IDisposable)val3)?.Dispose();
-		}
-	}
-
-	private static Mat Orient(Mat source, int o)
-	{
-		if (o == 1)
-		{
-			return new Mat(source, new Rect(0, 0, source.Width, source.Height));
-		}
-		Mat val = new Mat();
-		try
-		{
-			switch (o)
-			{
-			case 1:
-				source.CopyTo(val, default(InputArray));
-				break;
-			case 2:
-				Cv2.Flip(source, val, (FlipMode)1);
-				break;
-			case 3:
-				Cv2.Rotate(source, val, (RotateFlags)1);
-				break;
-			case 4:
-				Cv2.Flip(source, val, (FlipMode)0);
-				break;
-			case 5:
-				Cv2.Transpose(source, val);
-				break;
-			case 6:
-				Cv2.Rotate(source, val, (RotateFlags)0);
-				break;
-			case 7:
-				Cv2.Transpose(source, val);
-				Cv2.Flip(val, val, (FlipMode)(-1));
-				break;
-			case 8:
-				Cv2.Rotate(source, val, (RotateFlags)2);
-				break;
-			}
-			return val;
-		}
-		catch
-		{
-			((CvObject)val).Dispose();
-			throw;
-		}
-	}
-
-	private static Mat ToBgr(Mat decoded)
-	{
-		if (decoded.Channels() == 3)
-		{
-			return new Mat(decoded, new Rect(0, 0, decoded.Width, decoded.Height));
-		}
-		Mat val = new Mat();
-		try
-		{
-			if (decoded.Channels() == 4)
-			{
-				Mat val2 = new Mat();
-				try
-				{
-					Cv2.ExtractChannel(decoded, val2, 3);
-					double num = default;
-					double num2 = default;
-					Cv2.MinMaxLoc(val2, out num, out num2);
-					if (num < 255.0)
-					{
-						throw new NotSupportedException("暂不处理透明图像");
-					}
-					Cv2.CvtColor(decoded, val, (ColorConversionCodes)1, 0, (AlgorithmHint)0);
-				}
-				finally
-				{
-					((IDisposable)val2)?.Dispose();
-				}
-			}
-			else
-			{
-				if (decoded.Channels() != 1)
-				{
-					throw new NotSupportedException("图像通道不支持");
-				}
-				Cv2.CvtColor(decoded, val, (ColorConversionCodes)8, 0, (AlgorithmHint)0);
-			}
-			return val;
-		}
-		catch
-		{
-			((CvObject)val).Dispose();
-			throw;
-		}
-	}
-
-	private static double[] OrientationMatrix(int w, int h, int o)
-	{
-		return o switch
-		{
-			1 => new double[9] { 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0 }, 
-			2 => new double[9]
-			{
-				-1.0,
-				0.0,
-				w - 1,
-				0.0,
-				1.0,
-				0.0,
-				0.0,
-				0.0,
-				1.0
-			}, 
-			3 => new double[9]
-			{
-				-1.0,
-				0.0,
-				w - 1,
-				0.0,
-				-1.0,
-				h - 1,
-				0.0,
-				0.0,
-				1.0
-			}, 
-			4 => new double[9]
-			{
-				1.0,
-				0.0,
-				0.0,
-				0.0,
-				-1.0,
-				h - 1,
-				0.0,
-				0.0,
-				1.0
-			}, 
-			5 => new double[9] { 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 }, 
-			6 => new double[9]
-			{
-				0.0,
-				-1.0,
-				h - 1,
-				1.0,
-				0.0,
-				0.0,
-				0.0,
-				0.0,
-				1.0
-			}, 
-			7 => new double[9]
-			{
-				0.0,
-				-1.0,
-				h - 1,
-				-1.0,
-				0.0,
-				w - 1,
-				0.0,
-				0.0,
-				1.0
-			}, 
-			8 => new double[9]
-			{
-				0.0,
-				1.0,
-				0.0,
-				-1.0,
-				0.0,
-				w - 1,
-				0.0,
-				0.0,
-				1.0
-			}, 
-			_ => throw new ArgumentOutOfRangeException("o"), 
-		};
-	}
+    public static ScanVersion Process(ScanJob job, Dictionary<string,double> stages, CancellationToken ct, Action<string> progress, bool bypassModels=false, DocResPaperLight? paperLight=null)
+    {
+        var clock=Stopwatch.StartNew(); job.Options.Validate();progress("decode-header");
+        if (new FileInfo(job.Source).Length > 128_000_000) throw new NotSupportedException("原图超过128MB预算");
+        int orientation=1;
+        using (var file=File.OpenRead(job.Source))
+        {
+            var decoder=BitmapDecoder.Create(file,BitmapCreateOptions.DelayCreation,BitmapCacheOption.None);var frame=decoder.Frames[0];
+            if ((long)frame.PixelWidth*frame.PixelHeight>40_000_000) throw new NotSupportedException("原图超过4000万像素");
+            if (frame.Metadata is BitmapMetadata metadata) { try { var tag=metadata.GetQuery("/app1/ifd/{ushort=274}"); if(tag is not null) orientation=Convert.ToInt32(tag); } catch(NotSupportedException) { } }
+        }
+        if(orientation is <1 or >8) throw new NotSupportedException("方向标记无效");
+        var bytes=File.ReadAllBytes(job.Source); var hash=Convert.ToHexString(SHA256.HashData(bytes)); ct.ThrowIfCancellationRequested();
+        progress("decode-pixels");
+        using var decoded=Cv2.ImDecode(bytes,ImreadModes.Unchanged|ImreadModes.IgnoreOrientation);
+        if(decoded.Empty() || decoded.Depth()!=MatType.CV_8U || (long)decoded.Width*decoded.Height>40_000_000) throw new NotSupportedException("只支持8位图像及4000万像素以内输入");
+        var sourceWidth=decoded.Width;var sourceHeight=decoded.Height;
+        using var bgr=ToBgr(decoded);
+        using var oriented=Orient(bgr,orientation);
+        bgr.Dispose();decoded.Dispose();
+        stages["decodeOrientationMs"]=clock.Elapsed.TotalMilliseconds; clock.Restart();
+        ct.ThrowIfCancellationRequested();progress("detect"); var analysis=bypassModels?ScanExperiment.AnalyzeTraditional(oriented,ct):ScanExperiment.Analyze(oriented,ct,progress);job.DetectionBackend=analysis.Backend;job.DetectionNote=analysis.Reason; stages["detectMs"]=clock.Elapsed.TotalMilliseconds;clock.Restart();
+        if(bypassModels)analysis=analysis with {Backend=analysis.Backend+"-worker-recovery",Reason="Model worker terminated; traditional detection used. "+analysis.Reason};
+        if (analysis.Recommended is null)
+        {
+            Point2f[] fullFrame = [new(0,0),new(oriented.Width-1,0),new(oriented.Width-1,oriented.Height-1),new(0,oriented.Height-1)];
+            analysis = analysis with
+            {
+                Recommended = new Candidate(fullFrame, 0),
+                Backend = analysis.Backend + "-uncropped-no-boundary-v1",
+                Reason = "未确定纸面边界，已保留整幅继续处理。" + analysis.Reason
+            };
+        }
+        job.DetectionBackend=analysis.Backend;job.DetectionNote=analysis.Reason;
+        var corners=analysis.Recommended.Corners;
+        progress("warp");
+        using var corrected=ScanExperiment.Correct(oriented,corners,ScanPreset.OriginalColor,6000,24_000_000,ct); stages["warpMs"]=clock.Elapsed.TotalMilliseconds;clock.Restart();
+        oriented.Dispose(); // Warped output owns its pixels; release original before enhancement.
+        progress(job.Options.DocResPaperLight?"enhance-docres":"enhance");
+        var options=bypassModels?job.Options with {DocResPaperLight=false}:job.Options;
+        if(bypassModels&&job.Options.DocResPaperLight)job.PaperLight=new(false,"fallback","model-worker-terminated");
+        ScanExperiment.ApplyPreset(corrected,options,ct,report=>job.PaperLight=report,paperLight);stages["enhanceMs"]=clock.Elapsed.TotalMilliseconds;clock.Restart();
+        progress("encode");
+        if(!Cv2.ImEncode(".png",corrected,out var encoded))throw new IOException("编码失败");stages["encodeMs"]=clock.Elapsed.TotalMilliseconds;clock.Restart();ct.ThrowIfCancellationRequested();
+        progress("save-pending");
+        var manifest=ScanQueue.Manifest(job.Root,job.Source);Directory.CreateDirectory(Path.GetDirectoryName(manifest)!);
+        var output=Path.Combine(Path.GetDirectoryName(manifest)!,job.Id+".png");var temp=output+".pending";
+        try
+        {
+            using(var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){file.Write(encoded);file.Flush(true);}ct.ThrowIfCancellationRequested();
+            using var warp=Cv2.GetPerspectiveTransform(corners,new[]{new Point2f(0,0),new Point2f(corrected.Width-1,0),new Point2f(corrected.Width-1,corrected.Height-1),new Point2f(0,corrected.Height-1)});
+            var h=Enumerable.Range(0,9).Select(i=>warp.At<double>(i/3,i%3)).ToArray();var o=OrientationMatrix(sourceWidth,sourceHeight,orientation);
+            var forward=Enumerable.Range(0,9).Select(i=>Enumerable.Range(0,3).Sum(k=>h[i/3*3+k]*o[k*3+i%3])).ToArray();
+            using var sourceMap=new Mat(3,3,MatType.CV_64FC1);for(var i=0;i<9;i++)sourceMap.Set(i/3,i%3,forward[i]);using var inverse=sourceMap.Inv().ToMat();
+            var result=new ScanVersion(output,hash,job.Options,orientation,corners.Select(p=>new[]{(double)p.X,(double)p.Y}).ToArray(),DateTimeOffset.UtcNow,corrected.Width,corrected.Height,forward,Enumerable.Range(0,9).Select(i=>inverse.At<double>(i/3,i%3)).ToArray());
+            result=result with { Algorithm=analysis.Backend,DetectionNote=analysis.Reason,PaperLight=job.PaperLight };
+            stages["saveMs"]=clock.Elapsed.TotalMilliseconds;return result;
+        }
+        catch { if(File.Exists(temp))File.Delete(temp);throw; }
+    }
+    private static Mat Orient(Mat source,int o)
+    {
+        if(o==1)return new Mat(source,new Rect(0,0,source.Width,source.Height));
+        var result=new Mat();try { switch(o){case 1:source.CopyTo(result);break;case 2:Cv2.Flip(source,result,FlipMode.Y);break;case 3:Cv2.Rotate(source,result,RotateFlags.Rotate180);break;case 4:Cv2.Flip(source,result,FlipMode.X);break;case 5:Cv2.Transpose(source,result);break;case 6:Cv2.Rotate(source,result,RotateFlags.Rotate90Clockwise);break;case 7:Cv2.Transpose(source,result);Cv2.Flip(result,result,FlipMode.XY);break;case 8:Cv2.Rotate(source,result,RotateFlags.Rotate90Counterclockwise);break;}return result;}catch{result.Dispose();throw;}
+    }
+    private static Mat ToBgr(Mat decoded)
+    {
+        if(decoded.Channels()==3)return new Mat(decoded,new Rect(0,0,decoded.Width,decoded.Height));
+        var bgr=new Mat();
+        try
+        {
+            if(decoded.Channels()==4)
+            {
+                using var alpha=new Mat();Cv2.ExtractChannel(decoded,alpha,3);Cv2.MinMaxLoc(alpha,out double min,out double _);
+                if(min<255)throw new NotSupportedException("暂不处理透明图像");
+                Cv2.CvtColor(decoded,bgr,ColorConversionCodes.BGRA2BGR);
+            }
+            else if(decoded.Channels()==1)Cv2.CvtColor(decoded,bgr,ColorConversionCodes.GRAY2BGR);
+            else throw new NotSupportedException("图像通道不支持");
+            return bgr;
+        }
+        catch{bgr.Dispose();throw;}
+    }
+    private static double[] OrientationMatrix(int w,int h,int o)=>o switch
+    {
+        1=>[1,0,0,0,1,0,0,0,1],2=>[-1,0,w-1,0,1,0,0,0,1],3=>[-1,0,w-1,0,-1,h-1,0,0,1],4=>[1,0,0,0,-1,h-1,0,0,1],
+        5=>[0,1,0,1,0,0,0,0,1],6=>[0,-1,h-1,1,0,0,0,0,1],7=>[0,-1,h-1,-1,0,w-1,0,0,1],8=>[0,1,0,-1,0,w-1,0,0,1],_=>throw new ArgumentOutOfRangeException(nameof(o))
+    };
 }

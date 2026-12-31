@@ -1,206 +1,67 @@
-using System;
-using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Input;
 using System.Windows.Media;
+using OverlayCanvas = System.Windows.Controls.Canvas;
 
 namespace Exhibit.App.Controls;
 
+/// <summary>An in-window, independently toggleable overlay. All dock surfaces share
+/// the same Canvas, so albums, menus and capture tools can cover one another.</summary>
 public sealed class DockFlyout : Decorator
 {
-	private static int _front;
-
-	private System.Windows.Controls.Canvas? _host;
-
-	public static readonly DependencyProperty IsOpenProperty = DependencyProperty.Register("IsOpen", typeof(bool), typeof(DockFlyout), new PropertyMetadata((object)false, (PropertyChangedCallback)OpenChanged));
-
-	public static readonly DependencyProperty PlacementTargetProperty = DependencyProperty.Register("PlacementTarget", typeof(FrameworkElement), typeof(DockFlyout), new PropertyMetadata((object)null, (PropertyChangedCallback)((DependencyObject sender, DependencyPropertyChangedEventArgs _) =>
-	{
-		((DockFlyout)(object)sender).Reposition();
-	})));
-
-	[CompilerGenerated]
-	private PlacementMode Placement__BackingField;
-
-	public bool IsOpen
-	{
-		get
-		{
-			return (bool)GetValue(IsOpenProperty);
-		}
-		set
-		{
-			SetValue(IsOpenProperty, (object)value);
-		}
-	}
-
-	public FrameworkElement? PlacementTarget
-	{
-		get
-		{
-			return (FrameworkElement)GetValue(PlacementTargetProperty);
-		}
-		set
-		{
-			SetValue(PlacementTargetProperty, (object)value);
-		}
-	}
-
-	public PlacementMode Placement
-	{
-		[CompilerGenerated]
-		get
-		{
-			return Placement__BackingField;
-		}
-		[CompilerGenerated]
-		set
-		{
-			Placement__BackingField = value;
-		}
-	}
-
-	public double VerticalOffset { get; set; }
-
-	public bool CenterVertically { get; set; }
-
-	public double BottomClearance { get; set; }
-
-	public bool FallbackToRight { get; set; }
-
-	public event EventHandler? Opened;
-
-	public event EventHandler? Closed;
-
-	public DockFlyout()
-	{
-		Placement = (PlacementMode)10;
-		VerticalOffset = -6.0;
-		Visibility = (Visibility)2;
-		Loaded += (object _, RoutedEventArgs _) =>
-		{
-			DependencyObject parent = VisualTreeHelper.GetParent((DependencyObject)(object)this);
-			_host = (System.Windows.Controls.Canvas?)(object)((parent is System.Windows.Controls.Canvas) ? parent : null);
-			if (_host != null)
-			{
-				((FrameworkElement)_host).SizeChanged += HostResized;
-			}
-			Reposition();
-		};
-		Unloaded += (object _, RoutedEventArgs _) =>
-		{
-			if (_host != null)
-			{
-				((FrameworkElement)_host).SizeChanged -= HostResized;
-			}
-			_host = null;
-		};
-		SizeChanged += (object _, SizeChangedEventArgs _) =>
-		{
-			Reposition();
-		};
-		PreviewMouseDown += (object _, MouseButtonEventArgs _) =>
-		{
-			BringForward();
-		};
-		PreviewTouchDown += (object? _, TouchEventArgs _) =>
-		{
-			BringForward();
-		};
-	}
-
-	private static void OpenChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
-	{
-		DockFlyout dockFlyout = (DockFlyout)(object)sender;
-		((UIElement)dockFlyout).Visibility = (Visibility)((!(bool)args.NewValue) ? 2 : 0);
-		if ((bool)args.NewValue)
-		{
-			dockFlyout.BringForward();
-			dockFlyout.Reposition();
-			dockFlyout.Opened?.Invoke(dockFlyout, EventArgs.Empty);
-		}
-		else
-		{
-			dockFlyout.Closed?.Invoke(dockFlyout, EventArgs.Empty);
-		}
-	}
-
-	public void BringForward()
-	{
-		Panel.SetZIndex((UIElement)(object)this, Interlocked.Increment(ref _front));
-	}
-
-	private void HostResized(object sender, SizeChangedEventArgs args)
-	{
-		Reposition();
-	}
-
-	public void Reposition()
-	{
-		DependencyObject parent = VisualTreeHelper.GetParent((DependencyObject)(object)this);
-		System.Windows.Controls.Canvas val = (System.Windows.Controls.Canvas)(object)((parent is System.Windows.Controls.Canvas) ? parent : null);
-		if (!IsOpen || val == null || PlacementTarget == null || ((FrameworkElement)val).ActualWidth <= 0.0 || ((FrameworkElement)val).ActualHeight <= 0.0)
-		{
-			return;
-		}
-		Point val2 = ((UIElement)PlacementTarget).TranslatePoint(default(Point), (UIElement)(object)val);
-		double num;
-		if (!(ActualHeight > 0.0))
-		{
-			Size desiredSize = DesiredSize;
-			num = desiredSize.Height;
-		}
-		else
-		{
-			num = ActualHeight;
-		}
-		double num2 = num;
-		double num3 = ((ActualWidth > 0.0) ? ActualWidth : Width);
-		if (!double.IsFinite(num3) || !double.IsFinite(num2))
-		{
-			return;
-		}
-		double max = Math.Max(8.0, ((FrameworkElement)val).ActualWidth - num3 - 8.0);
-		PlacementMode val3 = Placement;
-		double num4 = ((FrameworkElement)val).ActualHeight - 8.0 - BottomClearance;
-		if (FallbackToRight && (int)val3 == 2 && val2.Y + PlacementTarget.ActualHeight + VerticalOffset + num2 > num4)
-		{
-			val3 = (PlacementMode)4;
-		}
-		double num5 = Math.Clamp(((int)val3 == 4) ? (val2.X + PlacementTarget.ActualWidth + 8.0) : val2.X, 8.0, max);
-		double value;
-		if (CenterVertically)
-		{
-			value = (((FrameworkElement)val).ActualHeight - num2) / 2.0;
-		}
-		else
-		{
-			double num6;
-			if ((int)val3 == 2)
-			{
-				num6 = val2.Y + PlacementTarget.ActualHeight + VerticalOffset;
-			}
-			else
-			{
-				num6 = (((int)val3 != 4) ? (val2.Y - num2 + VerticalOffset) : (val2.Y + PlacementTarget.ActualHeight - num2));
-			}
-			value = num6;
-		}
-		double num7 = Math.Clamp(value, 8.0, Math.Max(8.0, num4 - num2));
-		if (System.Windows.Controls.Canvas.GetLeft((UIElement)(object)this) != num5)
-		{
-			System.Windows.Controls.Canvas.SetLeft((UIElement)(object)this, num5);
-		}
-		if (System.Windows.Controls.Canvas.GetTop((UIElement)(object)this) != num7)
-		{
-			System.Windows.Controls.Canvas.SetTop((UIElement)(object)this, num7);
-		}
-	}
-
-	static DockFlyout()
-	{
-	}
+    private static int _front;
+    private OverlayCanvas? _host;
+    public static readonly DependencyProperty IsOpenProperty=DependencyProperty.Register(nameof(IsOpen),typeof(bool),typeof(DockFlyout),new PropertyMetadata(false,OpenChanged));
+    public bool IsOpen { get=>(bool)GetValue(IsOpenProperty);set=>SetValue(IsOpenProperty,value); }
+    public static readonly DependencyProperty PlacementTargetProperty=DependencyProperty.Register(nameof(PlacementTarget),typeof(FrameworkElement),typeof(DockFlyout),new PropertyMetadata(null,(sender,_)=>((DockFlyout)sender).Reposition()));
+    public FrameworkElement? PlacementTarget { get=>(FrameworkElement?)GetValue(PlacementTargetProperty);set=>SetValue(PlacementTargetProperty,value); }
+    public PlacementMode Placement { get;set; }=PlacementMode.Top;
+    public double VerticalOffset { get;set; }=-6;
+    public bool CenterVertically { get;set; }
+    public double BottomClearance { get;set; }
+    public bool FallbackToRight { get;set; }
+    public event EventHandler? Opened;
+    public event EventHandler? Closed;
+    public DockFlyout()
+    {
+        Visibility=Visibility.Collapsed;
+        Loaded+=(_,_)=>{_host=VisualTreeHelper.GetParent(this) as OverlayCanvas;if(_host is not null)_host.SizeChanged+=HostResized;Reposition();};
+        Unloaded+=(_,_)=>{if(_host is not null)_host.SizeChanged-=HostResized;_host=null;};
+        SizeChanged+=(_,_)=>Reposition();
+        PreviewMouseDown+=(_,_)=>BringForward();PreviewTouchDown+=(_,_)=>BringForward();
+    }
+    private static void OpenChanged(DependencyObject sender,DependencyPropertyChangedEventArgs args)
+    {
+        var flyout=(DockFlyout)sender;flyout.Visibility=(bool)args.NewValue?Visibility.Visible:Visibility.Collapsed;
+        if((bool)args.NewValue){flyout.BringForward();flyout.Reposition();flyout.Opened?.Invoke(flyout,EventArgs.Empty);}
+        else flyout.Closed?.Invoke(flyout,EventArgs.Empty);
+    }
+    public void BringForward()=>Panel.SetZIndex(this,Interlocked.Increment(ref _front));
+    private void HostResized(object sender,SizeChangedEventArgs args)=>Reposition();
+    public void Reposition()
+    {
+        var host=VisualTreeHelper.GetParent(this) as OverlayCanvas;
+        if(!IsOpen||host is null||PlacementTarget is null||host.ActualWidth<=0||host.ActualHeight<=0)return;
+        var origin=PlacementTarget.TranslatePoint(new Point(),host);
+        var height=ActualHeight>0?ActualHeight:DesiredSize.Height;
+        var width=ActualWidth>0?ActualWidth:Width;
+        if(!double.IsFinite(width)||!double.IsFinite(height))return;
+        var maxX=Math.Max(8,host.ActualWidth-width-8);
+        var placement=Placement;
+        var bottomLimit=host.ActualHeight-8-BottomClearance;
+        if(FallbackToRight && placement==PlacementMode.Bottom &&
+           origin.Y+PlacementTarget.ActualHeight+VerticalOffset+height>bottomLimit)
+            placement=PlacementMode.Right;
+        var x=Math.Clamp(placement==PlacementMode.Right?origin.X+PlacementTarget.ActualWidth+8:origin.X,8,maxX);
+        var desiredY=CenterVertically?(host.ActualHeight-height)/2:placement switch
+        {
+            PlacementMode.Bottom => origin.Y+PlacementTarget.ActualHeight+VerticalOffset,
+            PlacementMode.Right => origin.Y+PlacementTarget.ActualHeight-height,
+            _ => origin.Y-height+VerticalOffset
+        };
+        var y=Math.Clamp(desiredY,8,Math.Max(8,bottomLimit-height));
+        if(OverlayCanvas.GetLeft(this)!=x)OverlayCanvas.SetLeft(this,x);
+        if(OverlayCanvas.GetTop(this)!=y)OverlayCanvas.SetTop(this,y);
+    }
 }

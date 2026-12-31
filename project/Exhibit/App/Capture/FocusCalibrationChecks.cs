@@ -1,15 +1,8 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -19,272 +12,113 @@ namespace Exhibit.App.Capture;
 
 internal static class FocusCalibrationChecks
 {
-	internal static async Task RunAsync(string directory)
-	{
-		Directory.CreateDirectory(directory);
-		List<string> passed = new List<string>();
-		Check(!State(null).IsFocused && !State((MediaCaptureFocusState)0).IsFocused, "未知状态不等于已合焦");
-		CameraFocusStatus cameraFocusStatus = new CameraFocusStatus(Connected: true, ControlSupported: false, null)
-		{
-			ManualControlSupported = true,
-			AutoControlSupported = true,
-			Automatic = true
-		};
-		Check(!cameraFocusStatus.IsFocused && cameraFocusStatus.ManualControlSupported && cameraFocusStatus.Label.Contains("可调焦距"), "基础焦距滑杆能力与高级合焦状态独立，不能误认定焦或已合焦");
-		Check(!State((MediaCaptureFocusState)2).IsFocused && !State((MediaCaptureFocusState)1).IsFocused && !State((MediaCaptureFocusState)4).IsFocused, "搜索失焦失败均不算合焦");
-		Check(State((MediaCaptureFocusState)3).IsFocused && !(State((MediaCaptureFocusState)3) with
-		{
-			Connected = false
-		}).IsFocused && !(State((MediaCaptureFocusState)3) with
-		{
-			Error = "fixture"
-		}).IsFocused, "合焦状态需连接且读取成功");
-		long start = Stopwatch.GetTimestamp();
-		FocusCalibrationTrial focusCalibrationTrial = new FocusCalibrationTrial(start, commandTriggered: true);
-		focusCalibrationTrial.Observe(State((MediaCaptureFocusState)3), At(0.1));
-		Check(!focusCalibrationTrial.Confirm(At(10.0)).HardwareSeconds.HasValue, "旧合焦状态不能冒充本次搜索完成；慢设备可测十秒");
-		focusCalibrationTrial.Observe(State((MediaCaptureFocusState)2), At(0.2));
-		focusCalibrationTrial.Observe(State((MediaCaptureFocusState)3), At(4.0));
-		FocusCalibrationSample focusCalibrationSample = focusCalibrationTrial.Confirm(At(5.0));
-		Check(focusCalibrationSample.HardwareSeconds == 4.0 && focusCalibrationSample.ObservedSeconds == 5.0 && focusCalibrationSample.CommandTriggered, "人工完成时间与设备搜索完成时间分开记录");
-		string path = Path.Combine(directory, "profiles.json");
-		FocusCalibrationProfile focusCalibrationProfile = Profile("device-a", "native-a", new double[3] { 2.0, 7.0, 4.0 });
-		Check(focusCalibrationProfile.Valid && focusCalibrationProfile.TypicalSeconds == 4.0 && focusCalibrationProfile.MinSeconds == 2.0 && focusCalibrationProfile.MaxSeconds == 7.0, "三次测量使用中位数并保留波动范围");
-		FocusCalibrationStore.Save(focusCalibrationProfile, path);
-		FocusCalibrationStore.Save(Profile("device-b", "native-a", new double[3] { 1.0, 2.0, 3.0 }), path);
-		FocusCalibrationStore.Save(Profile("device-a", "native-b", new double[3] { 3.0, 4.0, 5.0 }), path);
-		Check(FocusCalibrationStore.Read(path).Length == 3, "不同设备或原生档位分别记忆");
-		FocusCalibrationStore.Save(Profile("device-a", "native-a", new double[3] { 5.0, 6.0, 7.0 }), path);
-		Check(FocusCalibrationStore.Read(path).Length == 3 && FocusCalibrationStore.Read(path).Single((FocusCalibrationProfile p) => p.DeviceId == "device-a" && p.ModeId == "native-a").TypicalSeconds == 6.0, "重新校准只替换对应记录");
-		string text = File.ReadAllText(path);
-		int num = 0;
-		FocusCalibrationProfile[] array = new FocusCalibrationProfile[4]
-		{
-			Profile("device-a", "native-a", new double[2] { 1.0, 2.0 }),
-			Profile("device-a", "native-a", new double[3]
-			{
-				double.NaN,
-				1.0,
-				2.0
-			}),
-			Profile("device-a", "native-a", new double[3] { 0.0, 1.0, 2.0 }),
-			Profile("device-a", "native-a", new double[3] { 61.0, 1.0, 2.0 })
-		};
-		foreach (FocusCalibrationProfile profile in array)
-		{
-			try
-			{
-				FocusCalibrationStore.Save(profile, path);
-			}
-			catch (ArgumentException)
-			{
-				num++;
-			}
-		}
-		Check(num == 4 && File.ReadAllText(path) == text, "不完整及无效计时不覆盖旧记录");
-		string path2 = Path.Combine(directory, "malformed.json");
-		File.WriteAllText(path2, "[{\"DeviceId\":\"a\",\"ModeId\":\"b\",\"Samples\":null}]");
-		Check(FocusCalibrationStore.Read(path2).Length == 0, "损坏或空样本配置安全回退");
-		TaskCompletionSource wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-		int calls = 0;
-		FocusCalibrationProfile result = null;
-		FocusCalibrationWindow window = new FocusCalibrationWindow("device-ui", "native-ui", "合成实时画面 · 1920×1080", Request, (FocusCalibrationProfile p) =>
-		{
-			result = p;
-			FocusCalibrationStore.Save(p, path);
-		});
-		try
-		{
-			((Window)window).Show();
-			await Idle();
-			DrawingVisual val = new DrawingVisual();
-			DrawingContext val2 = val.RenderOpen();
-			try
-			{
-				val2.DrawRectangle((Brush)(object)Brushes.White, (Pen)null, new Rect(0.0, 0.0, 1280.0, 720.0));
-				FormattedText val3 = new FormattedText("对焦校准样张\n请观察这行小字：课堂练习 1234567890\n文字边缘清楚，画面停止来回变焦后点击「已清晰」", CultureInfo.GetCultureInfo("zh-CN"), (FlowDirection)0, new Typeface("Microsoft YaHei UI"), 28.0, (Brush)(object)Brushes.Black, 1.0);
-				val2.DrawText(val3, new Point(70.0, 100.0));
-			}
-			finally
-			{
-				((IDisposable)val2)?.Dispose();
-			}
-			RenderTargetBitmap bitmap = new RenderTargetBitmap(1280, 720, 96.0, 96.0, PixelFormats.Pbgra32);
-			bitmap.Render((Visual)(object)val);
-			((Freezable)bitmap).Freeze();
-			window.UpdatePreview((BitmapSource?)(object)bitmap, 0);
-			window.UpdateFocus(State((MediaCaptureFocusState)2));
-			Click(window.BeginButton);
-			await Idle();
-			Check(((UIElement)window.ConfirmButton).IsEnabled, "发送请求开始计时，慢对焦命令未完成时仍可人工确认");
-			long allocatedBytesForCurrentThread = GC.GetAllocatedBytesForCurrentThread();
-			for (int num3 = 0; num3 < 1000; num3++)
-			{
-				window.UpdatePreview((BitmapSource?)(object)bitmap, 0);
-			}
-			Check(GC.GetAllocatedBytesForCurrentThread() - allocatedBytesForCurrentThread < 100000, "校准画面复用位图，千次刷新不复制完整图像");
-			window.UpdatePreview((BitmapSource?)(object)bitmap, 90);
-			allocatedBytesForCurrentThread = GC.GetAllocatedBytesForCurrentThread();
-			for (int num4 = 0; num4 < 1000; num4++)
-			{
-				window.UpdatePreview((BitmapSource?)(object)bitmap, 90);
-			}
-			Check(GC.GetAllocatedBytesForCurrentThread() - allocatedBytesForCurrentThread < 100000, "竖屏预览复用旋转变换，避免每帧新建对象");
-			window.UpdatePreview((BitmapSource?)(object)bitmap, 0);
-			window.UpdateFreshness(fresh: false);
-			Click(window.ConfirmButton);
-			Check(!((UIElement)window.ConfirmButton).IsEnabled && !window.Saved, "旧画面无法确认本次清晰");
-			window.UpdateFreshness(fresh: true);
-			Click(window.ConfirmButton);
-			Click(window.BeginButton);
-			Check(calls == 1 && !((UIElement)window.BeginButton).IsEnabled, "反复点按不会堆积硬件对焦命令");
-			wait.SetResult();
-			await Idle();
-			Check(((UIElement)window.BeginButton).IsEnabled, "设备命令结束后可继续下一轮");
-			for (int i = 0; i < 2; i++)
-			{
-				Click(window.BeginButton);
-				await Idle();
-				Click(window.ConfirmButton);
-			}
-			Check(((ContentControl)window.CloseButton).Content.Equals("保存结果") && !window.Saved, "完成三次后明确保存，未确认前不写入");
-			((UIElement)window).UpdateLayout();
-			SavePreview((Window)(object)window, Path.Combine(directory, "calibration.png"));
-			Click(window.CloseButton);
-			Check(window.Saved && (object)result != null && result.Valid && result.Samples.Length == 3 && result.MaxSeconds >= 6.0, "慢设备完整三次人工确认与保存成功");
-		}
-		finally
-		{
-			((Window)window).Close();
-			wait.TrySetResult();
-		}
-		FocusCalibrationWindow cancelWindow = new FocusCalibrationWindow("cancel", "native", "取消样本", (Action<long> started, CancellationToken ct) =>
-		{
-			started(Stopwatch.GetTimestamp());
-			return Task.Delay(-1, ct);
-		}, (FocusCalibrationProfile _) =>
-		{
-			throw new Exception("不应保存");
-		});
-		try
-		{
-			((Window)cancelWindow).Show();
-			Click(cancelWindow.BeginButton);
-			await Idle();
-			cancelWindow.InvalidateConnection();
-			Click(cancelWindow.ConfirmButton);
-			Click(cancelWindow.CloseButton);
-			await Idle();
-			Check(!cancelWindow.Saved && !FocusCalibrationStore.Read(path).Any((FocusCalibrationProfile p) => p.DeviceId == "cancel"), "断开或切换会取消测量并保留已有结果");
-		}
-		finally
-		{
-			((Window)cancelWindow).Close();
-		}
-		FocusCalibrationProfile manual = null;
-		FocusCalibrationWindow manualWindow = new FocusCalibrationWindow("manual", "native", "人工计时样本", null, (FocusCalibrationProfile p) =>
-		{
-			manual = p;
-		});
-		try
-		{
-			((Window)manualWindow).Show();
-			for (int i = 0; i < 3; i++)
-			{
-				Click(manualWindow.BeginButton);
-				await Task.Delay(180);
-				Click(manualWindow.ConfirmButton);
-			}
-			Click(manualWindow.CloseButton);
-			Check((object)manual != null && manual.Valid && manual.Samples.All((FocusCalibrationSample s) => !s.CommandTriggered && !s.HardwareSeconds.HasValue), "不提供对焦控制的设备可完成人工三次计时，明确区分数据来源");
-		}
-		finally
-		{
-			((Window)manualWindow).Close();
-		}
-		File.WriteAllText(Path.Combine(directory, "checks.json"), JsonSerializer.Serialize(new
-		{
-			Passed = passed,
-			Scope = "合成状态与WPF流程；未验证学校展台驱动的对焦状态可靠性"
-		}, new JsonSerializerOptions
-		{
-			WriteIndented = true
-		}));
-		long At(double seconds)
-		{
-			return start + (long)(seconds * (double)Stopwatch.Frequency);
-		}
-		void Check(bool condition, string name)
-		{
-			if (!condition)
-			{
-				throw new InvalidOperationException(name);
-			}
-			passed.Add(name);
-		}
-		static FocusCalibrationProfile Profile(string device, string mode, params double[] seconds)
-		{
-			return new FocusCalibrationProfile(device, mode, seconds.Select((double s) => new FocusCalibrationSample(s, null, CommandTriggered: true)).ToArray(), DateTimeOffset.UtcNow);
-		}
-		Task Request(Action<long> started, CancellationToken ct)
-		{
-			calls++;
-			started(Stopwatch.GetTimestamp() - Stopwatch.Frequency * ((calls == 1) ? 6 : 3));
-			if (calls != 1)
-			{
-				return Task.CompletedTask;
-			}
-			return wait.Task.WaitAsync(ct);
-		}
-		static CameraFocusStatus State(MediaCaptureFocusState? state)
-		{
-			return new CameraFocusStatus(Connected: true, ControlSupported: true, state);
-		}
-	}
-
-	private static void Click(Button button)
-	{
-		((UIElement)button).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-	}
-
-	private static async Task Idle()
-	{
-		await Task.Delay(20);
-		await ((DispatcherObject)Application.Current).Dispatcher.InvokeAsync((Action)(() =>
-		{
-		}), (DispatcherPriority)2);
-	}
-
-	private static void SavePreview(Window window, string path)
-	{
-		FrameworkElement val = (FrameworkElement)((ContentControl)window).Content;
-		((UIElement)val).UpdateLayout();
-		double actualWidth = val.ActualWidth;
-		Thickness margin = val.Margin;
-		double num = actualWidth + margin.Left;
-		margin = val.Margin;
-		int num2 = (int)Math.Ceiling(num + margin.Right);
-		double actualHeight = val.ActualHeight;
-		margin = val.Margin;
-		double num3 = actualHeight + margin.Top;
-		margin = val.Margin;
-		int num4 = (int)Math.Ceiling(num3 + margin.Bottom);
-		RenderTargetBitmap val2 = new RenderTargetBitmap(num2, num4, 96.0, 96.0, PixelFormats.Pbgra32);
-		DrawingVisual val3 = new DrawingVisual();
-		DrawingContext val4 = val3.RenderOpen();
-		try
-		{
-			val4.DrawRectangle(((Control)window).Background, (Pen)null, new Rect(0.0, 0.0, (double)num2, (double)num4));
-		}
-		finally
-		{
-			((IDisposable)val4)?.Dispose();
-		}
-		val2.Render((Visual)(object)val3);
-		val2.Render((Visual)(object)val);
-		PngBitmapEncoder val5 = new PngBitmapEncoder();
-		((BitmapEncoder)val5).Frames.Add(BitmapFrame.Create((BitmapSource)(object)val2));
-		using FileStream fileStream = File.Create(path);
-		((BitmapEncoder)val5).Save((Stream)fileStream);
-	}
+    internal static async Task RunAsync(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        var passed = new List<string>();
+        void Check(bool condition, string name) { if (!condition) throw new InvalidOperationException(name); passed.Add(name); }
+        CameraFocusStatus State(MediaCaptureFocusState? state) => new(true, true, state);
+        Check(!State(null).IsFocused && !State(MediaCaptureFocusState.Uninitialized).IsFocused, "未知状态不等于已合焦");
+        var basicOnly = new CameraFocusStatus(true, false, null) { ManualControlSupported = true, AutoControlSupported = true, Automatic = true };
+        Check(!basicOnly.IsFocused && basicOnly.ManualControlSupported && basicOnly.Label.Contains("可调焦距"), "基础焦距滑杆能力与高级合焦状态独立，不能误认定焦或已合焦");
+        Check(!State(MediaCaptureFocusState.Searching).IsFocused && !State(MediaCaptureFocusState.Lost).IsFocused && !State(MediaCaptureFocusState.Failed).IsFocused, "搜索失焦失败均不算合焦");
+        Check(State(MediaCaptureFocusState.Focused).IsFocused && !(State(MediaCaptureFocusState.Focused) with { Connected = false }).IsFocused && !(State(MediaCaptureFocusState.Focused) with { Error = "fixture" }).IsFocused, "合焦状态需连接且读取成功");
+        var start = Stopwatch.GetTimestamp();
+        long At(double seconds) => start + (long)(seconds * Stopwatch.Frequency);
+        var trial = new FocusCalibrationTrial(start, true);
+        trial.Observe(State(MediaCaptureFocusState.Focused), At(.1));
+        Check(trial.Confirm(At(10)).HardwareSeconds is null, "旧合焦状态不能冒充本次搜索完成；慢设备可测十秒");
+        trial.Observe(State(MediaCaptureFocusState.Searching), At(.2));
+        trial.Observe(State(MediaCaptureFocusState.Focused), At(4));
+        var sample = trial.Confirm(At(5));
+        Check(sample.HardwareSeconds == 4 && sample.ObservedSeconds == 5 && sample.CommandTriggered, "人工完成时间与设备搜索完成时间分开记录");
+        var path = Path.Combine(directory, "profiles.json");
+        FocusCalibrationProfile Profile(string device, string mode, params double[] seconds) => new(device, mode,
+            seconds.Select(s => new FocusCalibrationSample(s, null, true)).ToArray(), DateTimeOffset.UtcNow);
+        var profile = Profile("device-a", "native-a", 2, 7, 4);
+        Check(profile.Valid && profile.TypicalSeconds == 4 && profile.MinSeconds == 2 && profile.MaxSeconds == 7, "三次测量使用中位数并保留波动范围");
+        FocusCalibrationStore.Save(profile, path);
+        FocusCalibrationStore.Save(Profile("device-b", "native-a", 1, 2, 3), path);
+        FocusCalibrationStore.Save(Profile("device-a", "native-b", 3, 4, 5), path);
+        Check(FocusCalibrationStore.Read(path).Length == 3, "不同设备或原生档位分别记忆");
+        FocusCalibrationStore.Save(Profile("device-a", "native-a", 5, 6, 7), path);
+        Check(FocusCalibrationStore.Read(path).Length == 3 && FocusCalibrationStore.Read(path).Single(p => p.DeviceId == "device-a" && p.ModeId == "native-a").TypicalSeconds == 6, "重新校准只替换对应记录");
+        var original = File.ReadAllText(path); var rejected = 0;
+        foreach (var bad in new[] { Profile("device-a", "native-a", 1, 2), Profile("device-a", "native-a", double.NaN, 1, 2), Profile("device-a", "native-a", 0, 1, 2), Profile("device-a", "native-a", 61, 1, 2) })
+            try { FocusCalibrationStore.Save(bad, path); } catch (ArgumentException) { rejected++; }
+        Check(rejected == 4 && File.ReadAllText(path) == original, "不完整及无效计时不覆盖旧记录");
+        var malformed = Path.Combine(directory, "malformed.json"); File.WriteAllText(malformed, "[{\"DeviceId\":\"a\",\"ModeId\":\"b\",\"Samples\":null}]");
+        Check(FocusCalibrationStore.Read(malformed).Length == 0, "损坏或空样本配置安全回退");
+        var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); var calls = 0;
+        Task Request(Action<long> started, CancellationToken ct)
+        {
+            calls++; started(Stopwatch.GetTimestamp() - Stopwatch.Frequency * (calls == 1 ? 6 : 3));
+            return calls == 1 ? wait.Task.WaitAsync(ct) : Task.CompletedTask;
+        }
+        FocusCalibrationProfile? result = null;
+        var window = new FocusCalibrationWindow("device-ui", "native-ui", "合成实时画面 · 1920×1080", Request, p => { result = p; FocusCalibrationStore.Save(p, path); });
+        try
+        {
+            window.Show(); await Idle();
+            var demo = new DrawingVisual(); using(var dc = demo.RenderOpen())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, 1280, 720));
+                var text = new FormattedText("对焦校准样张\n请观察这行小字：课堂练习 1234567890\n文字边缘清楚，画面停止来回变焦后点击「已清晰」", System.Globalization.CultureInfo.GetCultureInfo("zh-CN"), FlowDirection.LeftToRight, new Typeface("Microsoft YaHei UI"), 28, Brushes.Black, 1);
+                dc.DrawText(text, new Point(70, 100));
+            }
+            var bitmap = new RenderTargetBitmap(1280, 720, 96, 96, PixelFormats.Pbgra32); bitmap.Render(demo); bitmap.Freeze();
+            window.UpdatePreview(bitmap, 0); window.UpdateFocus(State(MediaCaptureFocusState.Searching));
+            Click(window.BeginButton); await Idle();
+            Check(window.ConfirmButton.IsEnabled, "发送请求开始计时，慢对焦命令未完成时仍可人工确认");
+            var before = GC.GetAllocatedBytesForCurrentThread(); for(var i = 0; i < 1000; i++)window.UpdatePreview(bitmap, 0);
+            Check(GC.GetAllocatedBytesForCurrentThread() - before < 100_000, "校准画面复用位图，千次刷新不复制完整图像");
+            window.UpdatePreview(bitmap, 90); before = GC.GetAllocatedBytesForCurrentThread();
+            for(var i = 0; i < 1000; i++)window.UpdatePreview(bitmap, 90);
+            Check(GC.GetAllocatedBytesForCurrentThread() - before < 100_000, "竖屏预览复用旋转变换，避免每帧新建对象");
+            window.UpdatePreview(bitmap, 0);
+            window.UpdateFreshness(false); Click(window.ConfirmButton);
+            Check(!window.ConfirmButton.IsEnabled && !window.Saved, "旧画面无法确认本次清晰");
+            window.UpdateFreshness(true); Click(window.ConfirmButton); Click(window.BeginButton);
+            Check(calls == 1 && !window.BeginButton.IsEnabled, "反复点按不会堆积硬件对焦命令");
+            wait.SetResult(); await Idle();
+            Check(window.BeginButton.IsEnabled, "设备命令结束后可继续下一轮");
+            for(var i = 0; i < 2; i++) { Click(window.BeginButton); await Idle(); Click(window.ConfirmButton); }
+            Check(window.CloseButton.Content.Equals("保存结果") && !window.Saved, "完成三次后明确保存，未确认前不写入");
+            window.UpdateLayout(); SavePreview(window, Path.Combine(directory, "calibration.png"));
+            Click(window.CloseButton);
+            Check(window.Saved && result is { Valid: true } && result.Samples.Length == 3 && result.MaxSeconds >= 6, "慢设备完整三次人工确认与保存成功");
+        }
+        finally { window.Close(); wait.TrySetResult(); }
+        var cancelWindow = new FocusCalibrationWindow("cancel", "native", "取消样本", (started, ct) => { started(Stopwatch.GetTimestamp()); return Task.Delay(Timeout.Infinite, ct); }, _ => throw new Exception("不应保存"));
+        try
+        {
+            cancelWindow.Show(); Click(cancelWindow.BeginButton); await Idle();
+            cancelWindow.InvalidateConnection(); Click(cancelWindow.ConfirmButton); Click(cancelWindow.CloseButton); await Idle();
+            Check(!cancelWindow.Saved && !FocusCalibrationStore.Read(path).Any(p => p.DeviceId == "cancel"), "断开或切换会取消测量并保留已有结果");
+        }
+        finally { cancelWindow.Close(); }
+        FocusCalibrationProfile? manual = null;
+        var manualWindow = new FocusCalibrationWindow("manual", "native", "人工计时样本", null, p => manual = p);
+        try
+        {
+            manualWindow.Show();
+            for(var i = 0; i < 3; i++) { Click(manualWindow.BeginButton); await Task.Delay(180); Click(manualWindow.ConfirmButton); }
+            Click(manualWindow.CloseButton);
+            Check(manual is { Valid: true } && manual.Samples.All(s => !s.CommandTriggered && s.HardwareSeconds is null), "不提供对焦控制的设备可完成人工三次计时，明确区分数据来源");
+        }
+        finally { manualWindow.Close(); }
+        File.WriteAllText(Path.Combine(directory, "checks.json"), JsonSerializer.Serialize(new { Passed = passed, Scope = "合成状态与WPF流程；未验证学校展台驱动的对焦状态可靠性" }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    private static async Task Idle() { await Task.Delay(20); await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); }
+    private static void SavePreview(Window window, string path)
+    {
+        var content = (FrameworkElement)window.Content; content.UpdateLayout();
+        var width = (int)Math.Ceiling(content.ActualWidth + content.Margin.Left + content.Margin.Right);
+        var height = (int)Math.Ceiling(content.ActualHeight + content.Margin.Top + content.Margin.Bottom);
+        var bmp = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        var background = new DrawingVisual(); using(var dc = background.RenderOpen())dc.DrawRectangle(window.Background, null, new Rect(0,0,width,height));
+        bmp.Render(background); bmp.Render(content);
+        var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(bmp)); using var file = File.Create(path); png.Save(file);
+    }
 }

@@ -1,109 +1,55 @@
-using System;
-using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
 using Exhibit.App.Capture;
 using Exhibit.Scanning.Experimental;
-
 namespace Exhibit.App.Scanning;
-
+public sealed record ScanTuningState(ScanOptions Options, bool AutoQueue = true, int SchemaVersion = 0,
+    Dictionary<ScanPreset,ScanOptions>? Profiles = null);
 public static class ScanTuning
 {
-	private static readonly object Gate = new object();
-
-	private static string Config => Path.Combine(AppContext.BaseDirectory, "data", "scan-tuning.json");
-
-	public static ScanTuningState Load()
-	{
-		lock (Gate)
-		{
-			try
-			{
-				ScanTuningState scanTuningState = JsonSerializer.Deserialize<ScanTuningState>(File.ReadAllText(Config));
-				if ((object)scanTuningState?.Options != null)
-				{
-					scanTuningState.Options.Validate();
-					Dictionary<ScanPreset, ScanOptions> dictionary = new Dictionary<ScanPreset, ScanOptions>();
-					foreach (KeyValuePair<ScanPreset, ScanOptions> item in scanTuningState.Profiles ?? new Dictionary<ScanPreset, ScanOptions>())
-					{
-						item.Value.Validate();
-						if (item.Key != item.Value.Preset)
-						{
-							throw new ArgumentException("Preset mismatch");
-						}
-						dictionary[item.Key] = item.Value;
-					}
-					ScanOptions scanOptions = scanTuningState.Options;
-					ScanPreset preset = scanOptions.Preset;
-					if ((preset == ScanPreset.OriginalColor || preset == ScanPreset.Pencil) ? true : false)
-					{
-						scanOptions = ScanOptions.For(ScanPreset.Comfortable);
-					}
-					if (scanTuningState.SchemaVersion < 2 && scanOptions.Preset == ScanPreset.Clean && scanOptions.PaperBrightness == 244.0 && scanOptions.Warmth == 0.0 && scanOptions.InkStrength == 0.28 && scanOptions.BackgroundStrength == 0.95)
-					{
-						scanOptions = ScanOptions.For(ScanPreset.Clean) with
-						{
-							DocResPaperLight = scanOptions.DocResPaperLight
-						};
-					}
-					dictionary[scanOptions.Preset] = scanOptions;
-					return scanTuningState with
-					{
-						Options = scanOptions,
-						AutoQueue = (scanTuningState.SchemaVersion < 1 || scanTuningState.AutoQueue),
-						SchemaVersion = 2,
-						Profiles = dictionary
-					};
-				}
-			}
-			catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException || ex is JsonException || ex is ArgumentException) ? true : false)
-			{
-			}
-			return new ScanTuningState(ScanOptions.For((ScanPreferences.Load() != ScanPresetChoice.Clean) ? ScanPreset.Comfortable : ScanPreset.Clean), AutoQueue: true, 2);
-		}
-	}
-
-	public static ScanOptions ForPreset(ScanTuningState state, ScanPreset preset)
-	{
-		ScanOptions scanOptions;
-		if (state.Options.Preset != preset)
-		{
-			scanOptions = state.Profiles?.GetValueOrDefault(preset);
-			if ((object)scanOptions == null)
-			{
-				return ScanOptions.For(preset);
-			}
-		}
-		else
-		{
-			scanOptions = state.Options;
-		}
-		return scanOptions;
-	}
-
-	public static void Save(ScanTuningState value)
-	{
-		lock (Gate)
-		{
-			value.Options.Validate();
-			Dictionary<ScanPreset, ScanOptions> dictionary = new Dictionary<ScanPreset, ScanOptions>(Load().Profiles ?? new Dictionary<ScanPreset, ScanOptions>());
-			foreach (KeyValuePair<ScanPreset, ScanOptions> item in value.Profiles ?? new Dictionary<ScanPreset, ScanOptions>())
-			{
-				item.Value.Validate();
-				if (item.Key != item.Value.Preset)
-				{
-					throw new ArgumentException("Preset mismatch");
-				}
-				dictionary[item.Key] = item.Value;
-			}
-			dictionary[value.Options.Preset] = value.Options;
-			Directory.CreateDirectory(Path.GetDirectoryName(Config));
-			File.WriteAllText(Config + ".tmp", JsonSerializer.Serialize(value with
-			{
-				SchemaVersion = 2,
-				Profiles = dictionary
-			}));
-			File.Move(Config + ".tmp", Config, overwrite: true);
-		}
-	}
+    private static string Config=>Path.Combine(AppContext.BaseDirectory,"data","scan-tuning.json");
+    private static readonly object Gate=new();
+    public static ScanTuningState Load()
+    {
+        lock(Gate)
+        {
+            try
+            {
+                var value=JsonSerializer.Deserialize<ScanTuningState>(File.ReadAllText(Config));
+                if(value?.Options is not null)
+                {
+                    value.Options.Validate();
+                    var profiles=new Dictionary<ScanPreset,ScanOptions>();
+                    foreach(var pair in value.Profiles??[]) { pair.Value.Validate();if(pair.Key!=pair.Value.Preset)throw new ArgumentException("Preset mismatch");profiles[pair.Key]=pair.Value; }
+                    var options=value.Options;
+                    if(options.Preset is ScanPreset.OriginalColor or ScanPreset.Pencil)options=ScanOptions.For(ScanPreset.Comfortable);
+                    // Upgrade the old factory Clean values, retaining a chosen light switch.
+                    // A user's customized values remain untouched.
+                    if(value.SchemaVersion<2&&options.Preset==ScanPreset.Clean&&options.PaperBrightness==244&&
+                        options.Warmth==0&&options.InkStrength==0.28&&options.BackgroundStrength==0.95)
+                        options=ScanOptions.For(ScanPreset.Clean) with {DocResPaperLight=options.DocResPaperLight};
+                    profiles[options.Preset]=options;
+                    return value with {Options=options,AutoQueue=value.SchemaVersion<1||value.AutoQueue,SchemaVersion=2,Profiles=profiles};
+                }
+            }
+            catch(Exception e)when(e is IOException or UnauthorizedAccessException or JsonException or ArgumentException){}
+            var preset=(ScanPreset)(int)ScanPreferences.Load();
+            return new(ScanOptions.For(preset==ScanPreset.Clean?ScanPreset.Clean:ScanPreset.Comfortable),true,2);
+        }
+    }
+    public static ScanOptions ForPreset(ScanTuningState state,ScanPreset preset)
+        =>state.Options.Preset==preset?state.Options:state.Profiles?.GetValueOrDefault(preset)??ScanOptions.For(preset);
+    public static void Save(ScanTuningState value)
+    {
+        lock(Gate)
+        {
+            value.Options.Validate();
+            var profiles=new Dictionary<ScanPreset,ScanOptions>(Load().Profiles??[]);
+            foreach(var pair in value.Profiles??[]){pair.Value.Validate();if(pair.Key!=pair.Value.Preset)throw new ArgumentException("Preset mismatch");profiles[pair.Key]=pair.Value;}
+            profiles[value.Options.Preset]=value.Options;
+            Directory.CreateDirectory(Path.GetDirectoryName(Config)!);
+            File.WriteAllText(Config+".tmp",JsonSerializer.Serialize(value with {SchemaVersion=2,Profiles=profiles}));
+            File.Move(Config+".tmp",Config,true);
+        }
+    }
 }

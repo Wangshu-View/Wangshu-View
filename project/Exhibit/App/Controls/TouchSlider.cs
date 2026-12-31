@@ -1,4 +1,3 @@
-using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -6,99 +5,64 @@ using System.Windows.Input;
 
 namespace Exhibit.App.Controls;
 
+// Own the contact before the enclosing ScrollViewer starts a pan.
 public sealed class TouchSlider : Slider
 {
-	private TouchDevice? _contact;
+    private TouchDevice? _contact;
+    private double _grabOffset;
 
-	private double _grabOffset;
+    protected override void OnPreviewTouchDown(TouchEventArgs e)
+    {
+        base.OnPreviewTouchDown(e);
+        if (e.Handled || Template.FindName("PART_Track", this) is not Track track) return;
+        e.Handled = true;
+        if (_contact is not null || !e.TouchDevice.Capture(this)) return;
 
-	protected override void OnPreviewTouchDown(TouchEventArgs e)
-	{
-		base.OnPreviewTouchDown(e);
-		if (((RoutedEventArgs)e).Handled)
-		{
-			return;
-		}
-		object obj = ((FrameworkTemplate)Template).FindName("PART_Track", (FrameworkElement)(object)this);
-		Track val = (Track)((obj is Track) ? obj : null);
-		if (val != null)
-		{
-			((RoutedEventArgs)e).Handled = true;
-			if (_contact == null && e.TouchDevice.Capture((IInputElement)(object)this))
-			{
-				_contact = e.TouchDevice;
-				Point position = e.GetTouchPoint((IInputElement)(object)val).Position;
-				Thumb thumb = val.Thumb;
-				Point val2 = ((UIElement)thumb).TranslatePoint(new Point(((FrameworkElement)thumb).ActualWidth / 2.0, ((FrameworkElement)thumb).ActualHeight / 2.0), (UIElement)(object)val);
-				_grabOffset = ((Math.Abs(position.X - val2.X) <= ((FrameworkElement)thumb).ActualWidth / 2.0) ? (position.X - val2.X) : 0.0);
-				((UIElement)thumb).RaiseEvent((RoutedEventArgs)new DragStartedEventArgs(_grabOffset, 0.0)
-				{
-					RoutedEvent = Thumb.DragStartedEvent
-				});
-				UpdateValue(val, position);
-			}
-		}
-	}
+        _contact = e.TouchDevice;
+        var point = e.GetTouchPoint(track).Position;
+        var thumb = track.Thumb;
+        var center = thumb.TranslatePoint(new Point(thumb.ActualWidth / 2, thumb.ActualHeight / 2), track);
+        _grabOffset = Math.Abs(point.X - center.X) <= thumb.ActualWidth / 2 ? point.X - center.X : 0;
+        thumb.RaiseEvent(new DragStartedEventArgs(_grabOffset, 0) { RoutedEvent = Thumb.DragStartedEvent });
+        UpdateValue(track, point);
+    }
 
-	protected override void OnPreviewTouchMove(TouchEventArgs e)
-	{
-		base.OnPreviewTouchMove(e);
-		if (e.TouchDevice == _contact)
-		{
-			((RoutedEventArgs)e).Handled = true;
-			object obj = ((FrameworkTemplate)Template).FindName("PART_Track", (FrameworkElement)(object)this);
-			Track val = (Track)((obj is Track) ? obj : null);
-			if (val != null)
-			{
-				UpdateValue(val, e.GetTouchPoint((IInputElement)(object)val).Position);
-			}
-		}
-	}
+    protected override void OnPreviewTouchMove(TouchEventArgs e)
+    {
+        base.OnPreviewTouchMove(e);
+        if (e.TouchDevice != _contact) return;
+        e.Handled = true;
+        if (Template.FindName("PART_Track", this) is Track track)
+            UpdateValue(track, e.GetTouchPoint(track).Position);
+    }
 
-	private void UpdateValue(Track track, Point point)
-	{
-		double num = ((FrameworkElement)track).ActualWidth - ((FrameworkElement)track.Thumb).ActualWidth;
-		if (!(num <= 0.0))
-		{
-			double num2 = Math.Clamp((point.X - _grabOffset - ((FrameworkElement)track.Thumb).ActualWidth / 2.0) / num, 0.0, 1.0);
-			if (IsDirectionReversed)
-			{
-				num2 = 1.0 - num2;
-			}
-			double num3 = Minimum + num2 * (Maximum - Minimum);
-			if (IsSnapToTickEnabled && TickFrequency > 0.0)
-			{
-				num3 = Minimum + Math.Round((num3 - Minimum) / TickFrequency) * TickFrequency;
-			}
-			SetCurrentValue(RangeBase.ValueProperty, (object)Math.Clamp(num3, Minimum, Maximum));
-		}
-	}
+    private void UpdateValue(Track track, Point point)
+    {
+        var travel = track.ActualWidth - track.Thumb.ActualWidth;
+        if (travel <= 0) return;
+        // Layout may not have repositioned the thumb since the last touch packet.
+        var fraction = Math.Clamp((point.X - _grabOffset - track.Thumb.ActualWidth / 2) / travel, 0, 1);
+        if (IsDirectionReversed) fraction = 1 - fraction;
+        var value = Minimum + fraction * (Maximum - Minimum);
+        if (IsSnapToTickEnabled && TickFrequency > 0)
+            value = Minimum + Math.Round((value - Minimum) / TickFrequency) * TickFrequency;
+        SetCurrentValue(ValueProperty, Math.Clamp(value, Minimum, Maximum));
+    }
 
-	protected override void OnPreviewTouchUp(TouchEventArgs e)
-	{
-		base.OnPreviewTouchUp(e);
-		if (e.TouchDevice == _contact)
-		{
-			((RoutedEventArgs)e).Handled = true;
-			e.TouchDevice.Capture((IInputElement)null);
-		}
-	}
+    protected override void OnPreviewTouchUp(TouchEventArgs e)
+    {
+        base.OnPreviewTouchUp(e);
+        if (e.TouchDevice != _contact) return;
+        e.Handled = true;
+        e.TouchDevice.Capture(null);
+    }
 
-	protected override void OnLostTouchCapture(TouchEventArgs e)
-	{
-		base.OnLostTouchCapture(e);
-		if (e.TouchDevice == _contact)
-		{
-			_contact = null;
-			object obj = ((FrameworkTemplate)Template).FindName("PART_Track", (FrameworkElement)(object)this);
-			Track val = (Track)((obj is Track) ? obj : null);
-			if (val != null)
-			{
-				((UIElement)val.Thumb).RaiseEvent((RoutedEventArgs)new DragCompletedEventArgs(0.0, 0.0, false)
-				{
-					RoutedEvent = Thumb.DragCompletedEvent
-				});
-			}
-		}
-	}
+    protected override void OnLostTouchCapture(TouchEventArgs e)
+    {
+        base.OnLostTouchCapture(e);
+        if (e.TouchDevice != _contact) return;
+        _contact = null;
+        if (Template.FindName("PART_Track", this) is Track track)
+            track.Thumb.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+    }
 }

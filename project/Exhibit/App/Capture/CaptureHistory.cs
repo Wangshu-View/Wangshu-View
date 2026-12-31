@@ -1,56 +1,31 @@
-using System;
-using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
-
 namespace Exhibit.App.Capture;
-
 public static class CaptureHistory
 {
-	public static string[] RecentPaths(string folder, int limit, AlbumStartupScope scope = AlbumStartupScope.Recent, DateTime? localToday = null)
-	{
-		if ((scope == AlbumStartupScope.None || scope == AlbumStartupScope.CurrentLesson) ? true : false)
-		{
-			return Array.Empty<string>();
-		}
-		DateTime priority = localToday ?? DateTime.Today;
-		DateTime date = priority.Date;
-		if (limit <= 0 || !Directory.Exists(folder))
-		{
-			return Array.Empty<string>();
-		}
-		PriorityQueue<string, DateTime> priorityQueue = new PriorityQueue<string, DateTime>();
-		foreach (string item in Directory.EnumerateFiles(folder, "*.png", SearchOption.AllDirectories))
-		{
-			if (!item.Contains(Path.DirectorySeparatorChar + ".processed" + Path.DirectorySeparatorChar) && (scope != AlbumStartupScope.Today || !(CaptureDate(item) != date)))
-			{
-				priorityQueue.Enqueue(item, File.GetLastWriteTimeUtc(item));
-				if (priorityQueue.Count > limit)
-				{
-					priorityQueue.Dequeue();
-				}
-			}
-		}
-		List<string> list = new List<string>(priorityQueue.Count);
-		string element;
-		while (priorityQueue.TryDequeue(out element, out priority))
-		{
-			list.Add(element);
-		}
-		return list.ToArray();
-	}
-
-	private static DateTime CaptureDate(string path)
-	{
-		if (DateTime.TryParseExact(Path.GetFileName(Path.GetDirectoryName(path)), new string[2] { "yyyy.MM.dd", "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var result))
-		{
-			return result.Date;
-		}
-		string fileNameWithoutExtension = Path.GetFileNameWithoutExtension(path);
-		if (fileNameWithoutExtension.Length >= 8 && DateTime.TryParseExact(fileNameWithoutExtension.Substring(0, 8), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out result))
-		{
-			return result.Date;
-		}
-		return File.GetCreationTime(path).Date;
-	}
+    // O(limit) retained entries; callers run directory I/O away from the UI thread.
+    public static string[] RecentPaths(string folder, int limit, AlbumStartupScope scope = AlbumStartupScope.Recent, DateTime? localToday = null)
+    {
+        if (scope is AlbumStartupScope.None or AlbumStartupScope.CurrentLesson) return Array.Empty<string>();
+        var today = (localToday ?? DateTime.Today).Date;
+        if (limit <= 0 || !Directory.Exists(folder)) return Array.Empty<string>();
+        var recent = new PriorityQueue<string, DateTime>();
+        foreach (var path in Directory.EnumerateFiles(folder, "*.png", SearchOption.AllDirectories))
+        {
+            if (path.Contains(Path.DirectorySeparatorChar+".processed"+Path.DirectorySeparatorChar)) continue;
+            if (scope == AlbumStartupScope.Today && CaptureDate(path) != today) continue;
+            recent.Enqueue(path, File.GetLastWriteTimeUtc(path));
+            if (recent.Count > limit) recent.Dequeue();
+        }
+        var paths = new List<string>(recent.Count);
+        while (recent.TryDequeue(out var path, out _)) paths.Add(path);
+        return paths.ToArray();
+    }
+    private static DateTime CaptureDate(string path)
+    {
+        var day = Path.GetFileName(Path.GetDirectoryName(path));
+        if (DateTime.TryParseExact(day, new[]{"yyyy.MM.dd","yyyy-MM-dd"}, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var date)) return date.Date;
+        var name = Path.GetFileNameWithoutExtension(path);
+        if (name.Length >= 8 && DateTime.TryParseExact(name[..8], "yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out date)) return date.Date;
+        return File.GetCreationTime(path).Date;
+    }
 }

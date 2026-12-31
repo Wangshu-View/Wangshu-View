@@ -1,144 +1,33 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
-using Exhibit.App.Capture;
 using Exhibit.Core;
-
 namespace Exhibit.App.Pages;
-
 public sealed class PageDocument : INotifyPropertyChanged
 {
-	private string? _processedPath;
-
-	private string _scanState = "";
-
-	private bool _marked;
-
-	private bool _current;
-
-	public string Title { get; }
-
-	public string? SourcePath { get; }
-
-	public CanvasPage Page { get; }
-
-	public ImageSource Thumbnail { get; }
-
-	public string ScanRoot { get; } = CaptureStore.Folder;
-
-	public string? ProcessedPath
-	{
-		get
-		{
-			return _processedPath;
-		}
-		set
-		{
-			if (!(_processedPath == value))
-			{
-				_processedPath = value;
-				Changed("ProcessedPath");
-			}
-		}
-	}
-
-	public bool ShowProcessed { get; set; }
-
-	public CanvasPage? ProcessedPage { get; set; }
-
-	public string DisplayPath
-	{
-		get
-		{
-			if (!ShowProcessed || ProcessedPath == null)
-			{
-				return SourcePath;
-			}
-			return ProcessedPath;
-		}
-	}
-
-	public string ScanState
-	{
-		get
-		{
-			return _scanState;
-		}
-		set
-		{
-			if (!(_scanState == value))
-			{
-				_scanState = value;
-				Changed("ScanState");
-				Changed("IsScanPending");
-				Changed("IsScanProcessing");
-			}
-		}
-	}
-
-	public bool IsScanPending
-	{
-		get
-		{
-			string scanState = ScanState;
-			if (scanState == "等待处理" || scanState == "处理中")
-			{
-				return true;
-			}
-			return false;
-		}
-	}
-
-	public bool IsScanProcessing => ScanState == "处理中";
-
-	public bool IsMarked
-	{
-		get
-		{
-			return _marked;
-		}
-		set
-		{
-			if (_marked != value)
-			{
-				_marked = value;
-				Changed("IsMarked");
-			}
-		}
-	}
-
-	public bool IsCurrent
-	{
-		get
-		{
-			return _current;
-		}
-		internal set
-		{
-			if (_current != value)
-			{
-				_current = value;
-				Changed("IsCurrent");
-			}
-		}
-	}
-
-	public event PropertyChangedEventHandler? PropertyChanged;
-
-	public PageDocument(string title, string? sourcePath, CanvasPage page, ImageSource thumbnail, string? scanRoot = null)
-	{
-		Title = title;
-		SourcePath = sourcePath;
-		Page = page;
-		Thumbnail = thumbnail;
-		if (scanRoot != null)
-		{
-			ScanRoot = scanRoot;
-		}
-	}
-
-	private void Changed([CallerMemberName] string? name = null)
-	{
-		PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-	}
+    public string Title { get; }
+    public string? SourcePath { get; }
+    public CanvasPage Page { get; }
+    public ImageSource Thumbnail { get; }
+    public string ScanRoot { get; } = Exhibit.App.Capture.CaptureStore.Folder;
+    private string? _processedPath;
+    public string? ProcessedPath
+    {
+        get => _processedPath;
+        set { if (_processedPath == value) return; _processedPath = value; Changed(); }
+    }
+    public bool ShowProcessed { get; set; }
+    public CanvasPage? ProcessedPage { get; set; }
+    public string DisplayPath => ShowProcessed && ProcessedPath is not null ? ProcessedPath : SourcePath!;
+    private string _scanState = "";
+    public string ScanState { get => _scanState; set { if(_scanState==value)return; _scanState=value; Changed(); Changed(nameof(IsScanPending)); Changed(nameof(IsScanProcessing)); } }
+    public bool IsScanPending => ScanState is "等待处理" or "处理中";
+    public bool IsScanProcessing => ScanState == "处理中";
+    private bool _marked, _current;
+    public bool IsMarked { get => _marked; set { if (_marked == value) return; _marked = value; Changed(); } }
+    public bool IsCurrent { get => _current; internal set { if (_current == value) return; _current = value; Changed(); } }
+    public PageDocument(string title, string? sourcePath, CanvasPage page, ImageSource thumbnail, string? scanRoot = null)
+    { Title = title; SourcePath = sourcePath; Page = page; Thumbnail = thumbnail; if(scanRoot is not null) ScanRoot=scanRoot; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+    private void Changed([CallerMemberName] string? name = null) => PropertyChanged?.Invoke(this, new(name));
 }

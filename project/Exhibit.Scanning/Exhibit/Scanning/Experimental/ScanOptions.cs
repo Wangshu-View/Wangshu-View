@@ -1,54 +1,23 @@
-using System;
-
 namespace Exhibit.Scanning.Experimental;
 
-public sealed record ScanOptions(ScanPreset Preset = ScanPreset.Comfortable, double PaperBrightness = 238.0, double Warmth = 0.0, double InkStrength = 0.18, double BackgroundStrength = 0.85, bool DocResPaperLight = false)
+// Immutable snapshots; ranges are engineering bounds pending classroom tuning.
+public sealed record ScanOptions(ScanPreset Preset = ScanPreset.Comfortable,
+    double PaperBrightness = 238, double Warmth = 0, double InkStrength = 0.18,
+    double BackgroundStrength = 0.85, bool DocResPaperLight = false)
 {
-	public static ScanOptions For(ScanPreset preset)
-	{
-		return preset switch
-		{
-			ScanPreset.OriginalColor => new ScanOptions(preset, 238.0, 0.0, 0.0, 0.0), 
-			ScanPreset.Comfortable => new ScanOptions(preset), 
-			ScanPreset.Clean => new ScanOptions(preset, 248.0, 0.0, 0.4, 1.0), 
-			ScanPreset.Pencil => new ScanOptions(preset, 234.0, 0.0, 0.1, 0.6), 
-			_ => throw new ArgumentOutOfRangeException("preset"), 
-		};
-	}
-
-	public void Validate()
-	{
-		bool flag = !Enum.IsDefined(Preset) || !double.IsFinite(PaperBrightness);
-		if (!flag)
-		{
-			double paperBrightness = PaperBrightness;
-			bool flag2 = ((paperBrightness < 220.0 || paperBrightness > 248.0) ? true : false);
-			flag = flag2;
-		}
-		bool flag3 = flag || !double.IsFinite(Warmth);
-		if (!flag3)
-		{
-			double paperBrightness = Warmth;
-			bool flag2 = ((paperBrightness < 0.0 || paperBrightness > 1.0) ? true : false);
-			flag3 = flag2;
-		}
-		bool flag4 = flag3 || !double.IsFinite(InkStrength);
-		if (!flag4)
-		{
-			double paperBrightness = InkStrength;
-			bool flag2 = ((paperBrightness < 0.0 || paperBrightness > 0.4) ? true : false);
-			flag4 = flag2;
-		}
-		bool flag5 = flag4 || !double.IsFinite(BackgroundStrength);
-		if (!flag5)
-		{
-			double paperBrightness = BackgroundStrength;
-			bool flag2 = ((paperBrightness < 0.0 || paperBrightness > 1.0) ? true : false);
-			flag5 = flag2;
-		}
-		if (flag5)
-		{
-			throw new ArgumentOutOfRangeException("ScanOptions", "Invalid scan parameters; values are not silently clamped.");
-		}
-	}
+    public static ScanOptions For(ScanPreset preset) => preset switch
+    {
+        ScanPreset.OriginalColor => new(preset, 238, 0, 0, 0),
+        ScanPreset.Comfortable => new(preset),
+        ScanPreset.Clean => new(preset, 248, 0, 0.4, 1),
+        ScanPreset.Pencil => new(preset, 234, 0, 0.10, 0.60),
+        _ => throw new ArgumentOutOfRangeException(nameof(preset))
+    };
+    public void Validate()
+    {
+        if (!Enum.IsDefined(Preset) || !double.IsFinite(PaperBrightness) || PaperBrightness is < 220 or > 248 ||
+            !double.IsFinite(Warmth) || Warmth is < 0 or > 1 || !double.IsFinite(InkStrength) || InkStrength is < 0 or > 0.4 ||
+            !double.IsFinite(BackgroundStrength) || BackgroundStrength is < 0 or > 1)
+            throw new ArgumentOutOfRangeException(nameof(ScanOptions), "Invalid scan parameters; values are not silently clamped.");
+    }
 }
