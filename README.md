@@ -38,6 +38,8 @@ dotnet publish Exhibit/Exhibit.csproj -c Release -r win-x64 --self-contained tru
 
 发布目录还需放入 `project/native/WangshuInkModeler.dll` 与两个 ONNX 模型（`Models/docres-128-fp32.onnx`、`Models/lcnet100_h_e_bifpn_256_fp32.onnx`）才能运行。
 
+> **WSDraw-dev 分支说明**：本分支内置新版 WSDraw 绘图引擎（D3D11 独立画布，默认启用；无硬件适配器或遇到暂不支持的场景会自动回退旧引擎；设置环境变量 `WS_INK_DX=0` 可强制关闭）。运行所需的 `project/native/WSDrawDx.dll` 已随源码提交，`dotnet build` / `dotnet publish` 会自动复制到输出目录；如需重编原生库，在 `project/native/wsdraw` 目录执行 `build_wsdraw.bat`（需 VS 2022 Build Tools 的 C++ 工具集）。
+
 ## 目录结构
 
 | 目录 | 说明 |
