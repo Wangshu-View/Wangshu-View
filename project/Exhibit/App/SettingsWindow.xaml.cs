@@ -63,6 +63,8 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private Button[] _navChildButtons = Array.Empty<Button>();
 
+	private static readonly string[] NavGroupKeys = new string[] { "Capture", "Photos", "Display", "System" };
+
 	private readonly TaskCompletionSource _introCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	private static readonly Brush UpdateSuccessBrush = FrozenBrush(47, 122, 87);
@@ -88,6 +90,15 @@ public partial class SettingsWindow : Window, IComponentConnector
 		ShowWelcome();
 		UpdateLayout();
 		Check(((UIElement)WelcomeSection).IsVisible && (int)((UIElement)StorageSection).Visibility == 2 && (int)((UIElement)AboutSection).Visibility == 2 && ((Selector)Groups).SelectedIndex == -1, "进入设置默认显示欢迎页");
+		IntroLayer.Visibility = Visibility.Visible;
+		IntroLayer.Opacity = 1.0;
+		SettingsBody.Opacity = 0.4;
+		IntroLayer.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+		{
+			RoutedEvent = UIElement.PreviewMouseDownEvent
+		});
+		UpdateLayout();
+		Check(IntroLayer.Visibility == Visibility.Collapsed && SettingsBody.Opacity == 1.0, "点击开屏动画可打断并直接进入设置");
 		Check(WelcomeVersionText.Text == "版本 " + UpdateService.CurrentVersionDisplay && AboutVersion.Text == "版本 " + UpdateService.CurrentVersionDisplay && UpdateStatus.Text == "当前版本 " + UpdateService.CurrentVersionDisplay, "欢迎页版本胶囊与关于页版本一致");
 		VersionCapsule.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 		UpdateLayout();
@@ -410,6 +421,18 @@ public partial class SettingsWindow : Window, IComponentConnector
 			NavStartupButton, NavPenButton, NavAboutButton, NavDiagnosticsButton, NavPerformanceButton
 		};
 		SyncNavSelection(-1);
+		foreach (string key in NavGroupKeys)
+		{
+			if (FindName("Nav" + key + "Children") is StackPanel navChildren)
+			{
+				navChildren.Tag = "closed";
+			}
+		}
+		IntroLayer.PreviewMouseDown += (object _, System.Windows.Input.MouseButtonEventArgs e) =>
+		{
+			e.Handled = true;
+			SkipIntro();
+		};
 		StoragePath.Text = CaptureStore.Folder;
 		((Selector)StartupScope).SelectedIndex = (int)AlbumStartupSettings.Load();
 		SharpAlbumToggle.IsChecked = PresentationSettings.Current.SharpAlbumThumbnails;
@@ -488,6 +511,10 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)DiagnosticsSection).Visibility = (Visibility)((selectedIndex != 8) ? 2 : 0);
 		((UIElement)PerformanceSection).Visibility = (Visibility)((selectedIndex != 9) ? 2 : 0);
 		SyncNavSelection(selectedIndex);
+		if (selectedIndex >= 0)
+		{
+			AnimateContentEntry();
+		}
 		RefreshWelcomeStates();
 	}
 
@@ -497,6 +524,82 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 			((Selector)Groups).SelectedIndex = index;
 		}
+	}
+
+	private bool AnimationsEnabled => !_introSkipped && SystemParameters.ClientAreaAnimation;
+
+	private static DoubleAnimation EaseTo(double from, double to, double seconds)
+	{
+		return new DoubleAnimation(from, to, TimeSpan.FromSeconds(seconds))
+		{
+			EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+			FillBehavior = FillBehavior.HoldEnd
+		};
+	}
+
+	private void SetNavGroupState(StackPanel children, Controls.LineIcon arrow, bool open)
+	{
+		children.BeginAnimation(FrameworkElement.HeightProperty, null);
+		arrow.BeginAnimation(UIElement.OpacityProperty, null);
+		children.Height = double.NaN;
+		children.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+		children.Tag = open ? "open" : "closed";
+		arrow.Kind = open ? "Collapse" : "Expand";
+		arrow.Opacity = 1.0;
+	}
+
+	private void AnimateNavGroup(StackPanel children, Controls.LineIcon arrow, bool open)
+	{
+		children.BeginAnimation(FrameworkElement.HeightProperty, null);
+		arrow.BeginAnimation(UIElement.OpacityProperty, null);
+		children.Tag = open ? "open" : "closed";
+		arrow.Kind = open ? "Collapse" : "Expand";
+		arrow.BeginAnimation(UIElement.OpacityProperty, EaseTo(0.35, 1.0, 0.20));
+		if (open)
+		{
+			children.Visibility = Visibility.Visible;
+			children.Height = double.NaN;
+			UpdateLayout();
+			double target = Math.Max(24.0, children.ActualHeight);
+			children.Height = 0.0;
+			DoubleAnimation grow = EaseTo(0.0, target, 0.20);
+			grow.Completed += delegate
+			{
+				if ((string?)children.Tag == "open")
+				{
+					children.BeginAnimation(FrameworkElement.HeightProperty, null);
+					children.Height = double.NaN;
+				}
+			};
+			children.BeginAnimation(FrameworkElement.HeightProperty, grow);
+		}
+		else
+		{
+			double from = Math.Max(0.0, children.ActualHeight);
+			DoubleAnimation shrink = EaseTo(from, 0.0, 0.18);
+			shrink.Completed += delegate
+			{
+				if ((string?)children.Tag == "closed")
+				{
+					children.BeginAnimation(FrameworkElement.HeightProperty, null);
+					children.Height = double.NaN;
+					children.Visibility = Visibility.Collapsed;
+				}
+			};
+			children.BeginAnimation(FrameworkElement.HeightProperty, shrink);
+		}
+	}
+
+	private void AnimateContentEntry()
+	{
+		if (!AnimationsEnabled || ContentArea == null || ContentSlide == null)
+		{
+			return;
+		}
+		ContentArea.BeginAnimation(UIElement.OpacityProperty, null);
+		ContentSlide.BeginAnimation(TranslateTransform.XProperty, null);
+		ContentArea.BeginAnimation(UIElement.OpacityProperty, EaseTo(0.55, 1.0, 0.22));
+		ContentSlide.BeginAnimation(TranslateTransform.XProperty, EaseTo(14.0, 0.0, 0.22));
 	}
 
 	private void NavGroupToggle(object sender, EventArgs e)
@@ -509,23 +612,25 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 			return;
 		}
-		bool expanded = children.Visibility == Visibility.Visible;
-		children.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
-		arrow.Kind = expanded ? "Expand" : "Collapse";
+		bool open = (string?)children.Tag != "open";
+		if (AnimationsEnabled)
+		{
+			AnimateNavGroup(children, arrow, open);
+		}
+		else
+		{
+			SetNavGroupState(children, arrow, open);
+		}
 	}
 
 	private void CollapseAllNavGroups()
 	{
-		string[] keys = new string[] { "Capture", "Photos", "Display", "System" };
-		for (int i = 0; i < keys.Length; i++)
+		for (int i = 0; i < NavGroupKeys.Length; i++)
 		{
-			if (FindName("Nav" + keys[i] + "Children") is StackPanel children)
+			if (FindName("Nav" + NavGroupKeys[i] + "Children") is StackPanel children
+				&& FindName("Nav" + NavGroupKeys[i] + "Arrow") is Controls.LineIcon arrow)
 			{
-				children.Visibility = Visibility.Collapsed;
-			}
-			if (FindName("Nav" + keys[i] + "Arrow") is Controls.LineIcon arrow)
-			{
-				arrow.Kind = "Expand";
+				SetNavGroupState(children, arrow, false);
 			}
 		}
 	}
@@ -539,12 +644,17 @@ public partial class SettingsWindow : Window, IComponentConnector
 			4 or 6 => "Display",
 			_ => "System"
 		};
-		if (FindName("Nav" + key + "Children") is StackPanel children && children.Visibility != Visibility.Visible)
+		if (FindName("Nav" + key + "Children") is StackPanel children
+			&& FindName("Nav" + key + "Arrow") is Controls.LineIcon arrow
+			&& (string?)children.Tag != "open")
 		{
-			children.Visibility = Visibility.Visible;
-			if (FindName("Nav" + key + "Arrow") is Controls.LineIcon arrow)
+			if (AnimationsEnabled)
 			{
-				arrow.Kind = "Collapse";
+				AnimateNavGroup(children, arrow, true);
+			}
+			else
+			{
+				SetNavGroupState(children, arrow, true);
 			}
 		}
 	}

@@ -272,7 +272,10 @@
           </Border>
         </Grid>
       </Border>
-      <Grid Grid.Column="2" Margin="0,4,0,0">
+      <Grid x:Name="ContentArea" Grid.Column="2" Margin="0,4,0,0">
+        <UIElement.RenderTransform>
+          <TranslateTransform x:Name="ContentSlide" X="0" Y="0" />
+        </UIElement.RenderTransform>
         <Grid.RowDefinitions>
           <RowDefinition />
           <RowDefinition Height="Auto" />
