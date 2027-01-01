@@ -154,11 +154,21 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		{
 			return false;
 		}
-		if (c.AnnotationDocument == null || !c.InkInputEnabled || c.IsLivePlaceholder)
+		if (c.IsLivePlaceholder)
 		{
 			return false;
 		}
 		if (c.Tool != AnnotationTool.Pen && c.Tool != AnnotationTool.Eraser)
+		{
+			return false;
+		}
+		// 接管迟滞：页面切换间隙（ShowPage 先置空文档/关输入，再异步挂新页）保持接管，
+		// 避免隐藏子窗口+浮层再重开造成闪屏；新文档挂上后由 SyncFrame 换绑路径自动重建。
+		if (_active)
+		{
+			return true;
+		}
+		if (c.AnnotationDocument == null || !c.InkInputEnabled)
 		{
 			return false;
 		}
