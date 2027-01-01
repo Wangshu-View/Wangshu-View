@@ -40,6 +40,8 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private bool _restoringPalm;
 
+	private bool _restoringSpeedEraser;
+
 	private bool _updateBusy;
 
 	private bool _updateExitStarted;
@@ -366,6 +368,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		StoragePath.Text = CaptureStore.Folder;
 		((Selector)StartupScope).SelectedIndex = (int)AlbumStartupSettings.Load();
 		SharpAlbumToggle.IsChecked = PresentationSettings.Current.SharpAlbumThumbnails;
+		SpeedEraserToggle.IsChecked = SpeedEraserSettings.Current.Enabled;
 		_restoringPalm = true;
 		try
 		{
@@ -719,6 +722,33 @@ public partial class SettingsWindow : Window, IComponentConnector
 				_restoringPalm = false;
 			}
 			MessageBox.Show((Window)(object)this, "手掌橡皮设置未保存：" + ex.Message);
+		}
+	}
+
+	private void SpeedEraserChanged(object sender, RoutedEventArgs e)
+	{
+		if (!IsLoaded || _restoringSpeedEraser || SpeedEraserToggle == null)
+		{
+			return;
+		}
+		bool enabled = SpeedEraserToggle.IsChecked == true;
+		try
+		{
+			SpeedEraserSettings.Save(new SpeedEraserPreference(enabled));
+			AppLog.Info("settings", "speed-eraser=" + enabled);
+		}
+		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
+		{
+			_restoringSpeedEraser = true;
+			try
+			{
+				SpeedEraserToggle.IsChecked = SpeedEraserSettings.Current.Enabled;
+			}
+			finally
+			{
+				_restoringSpeedEraser = false;
+			}
+			MessageBox.Show((Window)(object)this, "速度橡皮设置未保存：" + ex.Message);
 		}
 	}
 

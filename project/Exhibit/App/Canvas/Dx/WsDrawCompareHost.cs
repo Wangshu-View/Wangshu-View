@@ -970,7 +970,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 		_eraseLastPage = pt;
 		_eraseDyn ??= new SpeedEraserDynamics();
 		_eraseDyn.Reset(new Point(e.X / dpi.DpiScaleX, e.Y / dpi.DpiScaleY), e.TimeMs);
-		_eraseRadiusDip = _eraseDyn.Radius;
+		_eraseRadiusDip = SpeedEraserSettings.Current.Enabled ? _eraseDyn.Radius : 24.0;
 		doc.BeginErase();
 		doc.Erase(pt, pt, _eraseRadiusDip / scale);
 		ShowRing(hitPane, e.X, e.Y, _eraseRadiusDip);
@@ -992,7 +992,12 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 				double scale = ViewScaleOf(c);
 				DpiScale dpi = VisualTreeHelper.GetDpi(v);
 				double prev = _eraseRadiusDip;
-				if (_eraseDyn != null)
+				if (!SpeedEraserSettings.Current.Enabled)
+				{
+					_eraseRadiusDip = 24.0;
+					prev = 24.0;
+				}
+				else if (_eraseDyn != null)
 				{
 					// 速度橡皮：先 Observe 再 Advance，半径才随移动速度变化
 					_eraseDyn.Observe(new Point(e.X / dpi.DpiScaleX, e.Y / dpi.DpiScaleY), e.TimeMs);

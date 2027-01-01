@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
+using Exhibit.App.Diagnostics;
 using Exhibit.App.Preferences;
 using Exhibit.Core;
 
@@ -218,6 +219,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		catch (Exception ex)
 		{
 			LastError = ex.Message;
+			AppLog.Error("wsdraw", "zoom host fallback: " + ex.Message);
 			bool lost = false;
 			try
 			{
@@ -838,7 +840,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				_eraseLastPage = pt;
 				_eraseDyn ??= new SpeedEraserDynamics();
 				_eraseDyn.Reset(new Point(e.X / dpi.DpiScaleX, e.Y / dpi.DpiScaleY), e.TimeMs);
-				_eraseRadiusDip = _eraseDyn.Radius;
+				_eraseRadiusDip = SpeedEraserSettings.Current.Enabled ? _eraseDyn.Radius : 24.0;
 				doc.BeginErase();
 				doc.Erase(pt, pt, _eraseRadiusDip / scale);
 				ShowRing(e.X, e.Y, _eraseRadiusDip);
@@ -851,7 +853,12 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				double scale = ViewScaleOf(c);
 				DpiScale dpi = VisualTreeHelper.GetDpi(c);
 				double prev = _eraseRadiusDip;
-				if (_eraseDyn != null)
+				if (!SpeedEraserSettings.Current.Enabled)
+				{
+					_eraseRadiusDip = 24.0;
+					prev = 24.0;
+				}
+				else if (_eraseDyn != null)
 				{
 					// 速度橡皮必须先把本点喂给动态模型（Observe），Advance 才会按移动速度放大/收缩半径
 					_eraseDyn.Observe(new Point(e.X / dpi.DpiScaleX, e.Y / dpi.DpiScaleY), e.TimeMs);

@@ -132,6 +132,10 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private bool _suppressEraserClick;
 
+	private Point _eraserHoldOrigin;
+
+	private const double EraserHoldMoveTolerance = 18.0;
+
 	private DispatcherTimer? _eraserHoldHideTimer;
 
 	private long _annotationRequest;
@@ -1314,11 +1318,14 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			if (((MouseEventArgs)e).StylusDevice == null)
 			{
-				BeginEraserHold();
+				BeginEraserHold(e.GetPosition(EraserButton));
 			}
 		};
-		EraserButton.PreviewTouchDown += (object? _, TouchEventArgs e) => BeginEraserHold();
-		EraserButton.PreviewStylusDown += (object? _, StylusDownEventArgs e) => BeginEraserHold();
+		EraserButton.PreviewTouchDown += (object? _, TouchEventArgs e) => BeginEraserHold(e.GetTouchPoint(EraserButton).Position);
+		EraserButton.PreviewStylusDown += (object? _, StylusDownEventArgs e) => BeginEraserHold(e.GetPosition(EraserButton));
+		EraserButton.PreviewMouseMove += (object? _, MouseEventArgs e) => TrackEraserHold(e.GetPosition(EraserButton));
+		EraserButton.PreviewTouchMove += (object? _, TouchEventArgs e) => TrackEraserHold(e.GetTouchPoint(EraserButton).Position);
+		EraserButton.PreviewStylusMove += (object? _, StylusEventArgs e) => TrackEraserHold(e.GetPosition(EraserButton));
 		EraserButton.PreviewMouseLeftButtonUp += (object? _, MouseButtonEventArgs e) => EndEraserHold();
 		EraserButton.PreviewTouchUp += (object? _, TouchEventArgs e) => EndEraserHold();
 		EraserButton.PreviewStylusUp += (object? _, StylusEventArgs e) => EndEraserHold();
@@ -1329,6 +1336,11 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void BeginEraserHold()
 	{
+		BeginEraserHold(new Point(0.0, 0.0));
+	}
+
+	private void BeginEraserHold(Point origin)
+	{
 		if (_eraserHoldActive || !EraserButton.IsEnabled)
 		{
 			return;
@@ -1337,6 +1349,7 @@ public partial class MainWindow : Window, IComponentConnector
 		_eraserHoldActive = true;
 		_eraserHoldCompleted = false;
 		_suppressEraserClick = false;
+		_eraserHoldOrigin = origin;
 		_eraserHoldStarted = Stopwatch.GetTimestamp();
 		EraserHoldRing.Progress = 0.0;
 		EraserHoldRing.Rotation = 0.0;
@@ -1346,6 +1359,39 @@ public partial class MainWindow : Window, IComponentConnector
 			_eraserHoldRenderAttached = true;
 			CompositionTarget.Rendering += EraserHoldRender;
 		}
+	}
+
+	/// <summary>按住期间手指/鼠标移动超过容差即取消长按清空（防误触、也允许按住后划走当普通按压处理）。</summary>
+	private void TrackEraserHold(Point current)
+	{
+		if (!_eraserHoldActive || _eraserHoldCompleted)
+		{
+			return;
+		}
+		double dx = current.X - _eraserHoldOrigin.X;
+		double dy = current.Y - _eraserHoldOrigin.Y;
+		if (dx * dx + dy * dy > EraserHoldMoveTolerance * EraserHoldMoveTolerance)
+		{
+			CancelEraserHold();
+		}
+	}
+
+	private void CancelEraserHold()
+	{
+		if (!_eraserHoldActive)
+		{
+			return;
+		}
+		_eraserHoldActive = false;
+		if (_eraserHoldRenderAttached)
+		{
+			_eraserHoldRenderAttached = false;
+			CompositionTarget.Rendering -= EraserHoldRender;
+		}
+		EraserHoldRing.Visibility = Visibility.Collapsed;
+		EraserHoldRing.Progress = 0.0;
+		EraserHoldRing.Rotation = 0.0;
+		_suppressEraserClick = true;
 	}
 
 	private void EraserHoldRender(object? sender, EventArgs e)
@@ -1375,6 +1421,7 @@ public partial class MainWindow : Window, IComponentConnector
 		EraserHoldRing.Rotation = 0.0;
 		bool cleared = ActiveSurface.ClearAnnotationStrokes();
 		_suppressEraserClick = true;
+		AppLog.Info("eraser", "long-press clear strokes cleared=" + cleared);
 		Status.Text = cleared ? "已清空当前页笔迹 · 可撤销" : "当前页没有可清空的笔迹";
 	}
 
@@ -1860,10 +1907,15 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void SelectPen(object sender, RoutedEventArgs e)
 	{
-		ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+		// 首次点击：从其它工具切到批注（保留当前笔刷/颜色/粗细，不再强制重置为软笔），只切工具；
+		// 已是批注时再次点击：展开/收起笔刷设置面板。
+		if (Surface.Tool != AnnotationTool.Pen)
 		{
-			Kind = BrushKind.Soft
-		});
+			AnnotationPopup.IsOpen = false;
+			ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings);
+			Status.Text = string.Empty;
+			return;
+		}
 		AnnotationPopup.IsOpen = !AnnotationPopup.IsOpen;
 		Status.Text = string.Empty;
 	}
@@ -1875,8 +1927,11 @@ public partial class MainWindow : Window, IComponentConnector
 			_suppressEraserClick = false;
 			return;
 		}
+		AnnotationPopup.IsOpen = false;
 		ApplyAnnotationTool(AnnotationTool.Eraser);
-		Status.Text = "橡皮 · 慢擦小，快擦大 · 长按 0.75 秒清空当前笔迹";
+		Status.Text = SpeedEraserSettings.Current.Enabled
+			? "橡皮 · 慢擦小，快擦大 · 长按 0.75 秒清空当前笔迹"
+			: "橡皮 · 固定大小 · 长按 0.75 秒清空当前笔迹";
 	}
 
 	private void ChooseInkBrush(object sender, RoutedEventArgs e)
@@ -8375,11 +8430,14 @@ public partial class MainWindow : Window, IComponentConnector
 	{
 		CancelTimedShutter();
 		CloseFlyouts();
+		long settingsOpenStart = Stopwatch.GetTimestamp();
 		SettingsWindow settingsWindow = new SettingsWindow();
 		((Window)settingsWindow).Owner = (Window)(object)this;
 		SettingsWindow settingsWindow2 = settingsWindow;
 		AttachCameraPanel(settingsWindow2.CameraDefaults);
+		AppLog.Info("settings", $"window built {Stopwatch.GetElapsedTime(settingsOpenStart).TotalMilliseconds:0.0}ms");
 		((Window)settingsWindow2).ShowDialog();
+		AppLog.Info("settings", $"closed after {Stopwatch.GetElapsedTime(settingsOpenStart).TotalMilliseconds:0.0}ms");
 		settingsWindow2.CameraDefaults.FlushParameters();
 		_cameraPanels.Remove(settingsWindow2.CameraDefaults);
 		RefreshPresetLabel();

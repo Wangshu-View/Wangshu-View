@@ -93,19 +93,31 @@
     <Grid Name="Backdrop" IsHitTestVisible="False">
       <Rectangle Fill="#FFFFFFFF" />
       <Ellipse Width="560" Height="560" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-180,-210,0,0" Fill="{DynamicResource Accent}" Opacity="0.22">
-        <Ellipse.Effect>
-          <BlurEffect Radius="120" />
-        </Ellipse.Effect>
+        <Ellipse.OpacityMask>
+          <RadialGradientBrush>
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.45" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Ellipse.OpacityMask>
       </Ellipse>
       <Ellipse Width="500" Height="500" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-150,-190" Fill="{DynamicResource AccentViolet}" Opacity="0.18">
-        <Ellipse.Effect>
-          <BlurEffect Radius="120" />
-        </Ellipse.Effect>
+        <Ellipse.OpacityMask>
+          <RadialGradientBrush>
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.45" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Ellipse.OpacityMask>
       </Ellipse>
       <Ellipse Width="360" Height="360" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-110,-70,0" Fill="{DynamicResource AccentPink}" Opacity="0.16">
-        <Ellipse.Effect>
-          <BlurEffect Radius="100" />
-        </Ellipse.Effect>
+        <Ellipse.OpacityMask>
+          <RadialGradientBrush>
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.45" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Ellipse.OpacityMask>
       </Ellipse>
       <Rectangle Fill="#D9FFFFFF" />
     </Grid>
@@ -290,6 +302,14 @@
           <StackPanel>
             <TextBlock Text="批注" Style="{StaticResource SettingsHeading}" />
             <TextBlock Text="手掌橡皮与清空操作，设置会自动保存。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <ToggleButton Name="SpeedEraserToggle" Style="{StaticResource SettingsSwitch}" AutomationProperties.Name="速度橡皮" Checked="SpeedEraserChanged" Unchecked="SpeedEraserChanged">
+                <StackPanel>
+                  <TextBlock Text="速度橡皮" FontWeight="SemiBold" />
+                  <TextBlock Text="快速拖动橡皮时自动放大擦除范围，慢擦保持小范围。关闭后固定 48 DIP 直径。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,6,0,0" />
+                </StackPanel>
+              </ToggleButton>
+            </Border>
             <Border Style="{StaticResource SettingsCard}">
               <StackPanel>
                 <DockPanel>
