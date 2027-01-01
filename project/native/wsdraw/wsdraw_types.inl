@@ -56,6 +56,11 @@ struct WsdCanvas {
 	bool sceneDirty = false;
 	int sceneFlags = 0;
 	unsigned scenePaperArgb = 0xFFFFFFFFu;
+	// 渲染线程实际生效的场景/背景状态（供宿主校验同步是否真正落地）
+	std::atomic<int> renderedSceneMode{ 0 };
+	std::atomic<int> renderedSceneFlags{ 0 };
+	std::atomic<int> renderedBgW{ 0 };
+	std::atomic<int> renderedBgH{ 0 };
 	float scenePaper[24] = {};
 	float sceneImage[24] = {};
 	float view[6] = { 1.f, 0.f, 0.f, 1.f, 0.f, 0.f };

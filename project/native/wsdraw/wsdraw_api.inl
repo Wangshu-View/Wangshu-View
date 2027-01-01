@@ -47,6 +47,14 @@ __declspec(dllexport) void* __stdcall wsd_create(HWND parent, int x, int y, int 
 __declspec(dllexport) int __stdcall wsd_start(void* handle) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return 0;
+	// 重启渲染线程时沿用窗口当前客户区尺寸（此前会把尺寸退回创建时的 800x600）
+	if (c->pendingW.load() <= 0 || c->pendingH.load() <= 0) {
+		RECT rc = {};
+		if (c->hwnd && GetClientRect(c->hwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+			c->pendingW = rc.right - rc.left;
+			c->pendingH = rc.bottom - rc.top;
+		}
+	}
 	c->stop = false; c->ready = false; c->failed = false;
 	c->thread = CreateThread(nullptr, 0, RenderThreadProc, c, 0, nullptr);
 	return c->thread ? 1 : 0;
@@ -607,16 +615,24 @@ __declspec(dllexport) int __stdcall wsd_device_lost(void* handle) {
 	return (c && c->deviceLost.load()) ? 1 : 0;
 }
 
-// 诊断：场景状态 out[0]=sceneMode out[1]=sceneFlags out[2]=paperArgb out[3]=bgW out[4]=bgH
+// 场景状态 out[0..4]=请求侧 sceneMode/sceneFlags/paperArgb/bgW/bgH；out[5..8]=渲染线程实际生效 mode/flags/bgW/bgH
 __declspec(dllexport) int __stdcall wsd_scene_state(void* handle, double* out, int count) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || !out || count < 5) return 0;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	out[0] = c->sceneMode ? 1.0 : 0.0;
-	out[1] = (double)c->sceneFlags;
-	out[2] = (double)c->scenePaperArgb;
-	out[3] = (double)c->bgW;
-	out[4] = (double)c->bgH;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		out[0] = c->sceneMode ? 1.0 : 0.0;
+		out[1] = (double)c->sceneFlags;
+		out[2] = (double)c->scenePaperArgb;
+		out[3] = (double)c->bgW;
+		out[4] = (double)c->bgH;
+	}
+	if (count >= 9) {
+		out[5] = (double)c->renderedSceneMode.load();
+		out[6] = (double)c->renderedSceneFlags.load();
+		out[7] = (double)c->renderedBgW.load();
+		out[8] = (double)c->renderedBgH.load();
+	}
 	return 1;
 }
 

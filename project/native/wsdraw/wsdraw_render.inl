@@ -762,6 +762,10 @@ static void RenderFrame(RenderCtx& r) {
 			c->inkUploadMs = NowMs() - t0;
 		}
 		instCount = r.inkInstCount;
+		c->renderedSceneMode = r.rSceneMode ? 1 : 0;
+		c->renderedSceneFlags = r.rSceneFlags;
+		c->renderedBgW = r.bgW;
+		c->renderedBgH = r.bgH;
 	}
 	// 常量
 	struct { float row0[4]; float row1[4]; float screen[4]; float img[4]; } u;

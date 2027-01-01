@@ -130,6 +130,9 @@ internal class WsDrawCanvasHost : HwndHost
 	private static extern void wsd_set_scene(IntPtr canvas, float[] paperQuad, uint paperArgb, float[] imageQuad, int flags);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern int wsd_scene_state(IntPtr canvas, double[] output, int count);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_sim_event(IntPtr canvas, int type, int kind, uint pointerId, int flags, float x, float y, float pressure);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
@@ -778,6 +781,15 @@ internal class WsDrawCanvasHost : HwndHost
 		{
 			wsd_live_clear(_canvas);
 		}
+	}
+
+	/// <summary>
+	/// 场景状态：out[0..4]=请求侧 sceneMode/sceneFlags/paperArgb/bgW/bgH；
+	/// out[5..8]=渲染线程实际生效的 sceneMode/sceneFlags/bgW/bgH。返回 false 表示未就绪。
+	/// </summary>
+	public bool GetSceneState(double[] output)
+	{
+		return _canvas != IntPtr.Zero && output.Length >= 9 && wsd_scene_state(_canvas, output, output.Length) != 0;
 	}
 
 	/// <summary>取走实时层每帧跟踪样本（4 float/帧：latArr, latSample, frameGap, liveInstances）。</summary>

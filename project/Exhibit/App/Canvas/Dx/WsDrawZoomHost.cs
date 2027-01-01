@@ -57,6 +57,12 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private int _bgraH;
 
+	// 场景看门狗：宿主认为已同步，但原生渲染线程实际未生效（停/启渲染线程、脏标记丢失、设备重建等）时强制重传
+	private readonly double[] _sceneState = new double[9];
+	private int _sceneMismatchFrames;
+	private int _sceneResendCooldown;
+	internal int SceneWatchdogResends { get; private set; }
+
 	private Color? _liveColor;
 
 	private double _liveRadius = -1;
@@ -346,6 +352,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		}
 		SyncView(c);
 		SyncScene(c);
+		CheckSceneWatchdog(c);
 		SyncStyle(c);
 		SyncCursorMode(c);
 		// 输入
@@ -468,6 +475,60 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		float[] paperQuad = BuildPaperQuad(page);
 		float[] imageQuad = BuildImageQuad(page, rot);
 		SetScene(paperQuad, paper, imageQuad, flags);
+	}
+
+	/// <summary>
+	/// 校验原生渲染线程是否真的拿到了当前场景（请求字段对了不代表渲染线程画得出来：停启渲染线程后
+	/// RenderCtx 会回到初始态而请求侧脏标记已消耗）。连续不一致就清空宿主场景缓存并重传。
+	/// </summary>
+	private void CheckSceneWatchdog(ZoomCanvas c)
+	{
+		if (_sceneResendCooldown > 0)
+		{
+			_sceneResendCooldown--;
+			return;
+		}
+		BitmapSource? img = c.CurrentImage;
+		if (!IsStarted || _sceneImage == null)
+		{
+			_sceneMismatchFrames = 0;
+			return;
+		}
+		if (!GetSceneState(_sceneState))
+		{
+			return;
+		}
+		int reqMode = (int)_sceneState[0];
+		int reqFlags = (int)_sceneState[1];
+		int reqBgW = (int)_sceneState[3];
+		int reqBgH = (int)_sceneState[4];
+		int renMode = (int)_sceneState[5];
+		int renFlags = (int)_sceneState[6];
+		int renBgW = (int)_sceneState[7];
+		int renBgH = (int)_sceneState[8];
+		bool wantImage = img != null && _bgraW > 0 && _bgraH > 0;
+		bool ok = reqMode >= 1 && renMode >= 1 && reqFlags == renFlags
+			&& (reqFlags & renFlags) == reqFlags
+			&& renBgW == reqBgW && renBgH == reqBgH
+			&& (!wantImage || ((renFlags & 2) != 0 && renBgW > 0 && renBgH > 0));
+		if (ok)
+		{
+			_sceneMismatchFrames = 0;
+			return;
+		}
+		_sceneMismatchFrames++;
+		if (_sceneMismatchFrames >= 6)
+		{
+			// 清缓存逼 SyncScene 重新上传背景与场景；冷却若干帧等渲染线程生效
+			_sceneMismatchFrames = 0;
+			_sceneResendCooldown = 12;
+			_scenePage = null;
+			_sceneImage = null;
+			_sceneRotation = -1;
+			_sceneFrameVer = -1;
+			SceneWatchdogResends++;
+			SyncScene(c);
+		}
 	}
 
 	private byte[]? ToBgra(BitmapSource src, out int w, out int h)
