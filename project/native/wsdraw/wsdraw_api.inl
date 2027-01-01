@@ -278,6 +278,13 @@ __declspec(dllexport) void __stdcall wsd_set_live_enable(void* handle, int on) {
 	}
 }
 
+// 移动导航模式：单指针拖动直接平移当前视图；批注/橡皮模式关闭。
+__declspec(dllexport) void __stdcall wsd_set_navigation_mode(void* handle, int on) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	c->navigationMode = on ? true : false;
+}
+
 // 实时层笔刷：颜色未预乘 0..1，半径单位页面像素；调用后实时层启用
 __declspec(dllexport) void __stdcall wsd_set_live_style(void* handle, float r, float g, float b, float a, float radiusPage) {
 	WsdCanvas* c = FromHandle(handle);

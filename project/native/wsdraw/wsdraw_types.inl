@@ -90,6 +90,9 @@ struct WsdCanvas {
 	double inT0 = 0;
 	bool mouseDown = false;
 	float mouseLastX = 0, mouseLastY = 0;
+	// 移动工具：同一原生画布直接处理单指针拖动；双指与滚轮仍走既有手势路径。
+	// 工具切换只改此标志，不隐藏/重建画布，避免托管与原生画面交接闪屏。
+	std::atomic<bool> navigationMode{ false };
 	WsdPtrState ptrs[32];
 	int ptrCount = 0;
 	std::atomic<long long> stDown{ 0 }, stMove{ 0 }, stUp{ 0 }, stCancel{ 0 }, stHist{ 0 };

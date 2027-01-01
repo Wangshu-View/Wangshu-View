@@ -23,6 +23,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
 using Exhibit.App.Assistant;
+using Exhibit.App.Canvas.Dx;
 using Exhibit.App.Capture;
 using Exhibit.App.Controls;
 using Exhibit.App.Diagnostics;
@@ -49,6 +50,10 @@ public partial class SettingsWindow : Window, IComponentConnector
 	private bool _updateExitStarted;
 
 	private bool _updateClosing;
+
+	private bool _perfBusy;
+
+	private CancellationTokenSource? _perfCts;
 
 	private CancellationTokenSource? _updateCts;
 
@@ -77,7 +82,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 		}), (DispatcherPriority)2);
 		List<string> passed = new List<string>();
-		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 9, "设置包含启动与硬件、批注、诊断在内的九组");
+		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 10, "设置包含启动与硬件、批注、诊断、性能在内的十组");
 		ShowWelcome();
 		UpdateLayout();
 		Check(((UIElement)WelcomeSection).IsVisible && (int)((UIElement)StorageSection).Visibility == 2 && (int)((UIElement)AboutSection).Visibility == 2 && ((Selector)Groups).SelectedIndex == -1, "进入设置默认显示欢迎页");
@@ -108,6 +113,13 @@ public partial class SettingsWindow : Window, IComponentConnector
 		Check(AppLog.Level == AppLogLevel.Debug, "日志等级切换为调试立即生效");
 		LogLevelBox.SelectedIndex = 3 - (int)savedLevel;
 		Check(AppLog.Level == savedLevel, "日志等级可恢复原值");
+		((Selector)Groups).SelectedIndex = 9;
+		UpdateLayout();
+		Check(((UIElement)PerformanceSection).IsVisible && !((UIElement)DiagnosticsSection).IsVisible
+			&& PerformancePercent != null && PerformanceGrade != null && PerformanceMeasureButton != null, "性能页提供百分比、评价与检测入口");
+		Check(DevicePerformance.GradeFor(92) == "流畅" && DevicePerformance.GradeFor(75) == "良好"
+			&& DevicePerformance.GradeFor(55) == "一般" && DevicePerformance.GradeFor(35) == "偏慢"
+			&& DevicePerformance.GradeFor(15) == "吃力", "性能评价按分级给出两字结论");
 		ShowWelcome();
 		string albumProfile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report)), "album-profile-" + Guid.NewGuid().ToString("N").Substring(0, 6));
 		Directory.CreateDirectory(albumProfile);
@@ -413,6 +425,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 			_introCompletion.TrySetResult();
 			_updateClosing = true;
 			_updateCts?.Cancel();
+			_perfCts?.Cancel();
 			ScanningSection.FlushPending();
 			AppearanceSection.FlushPending();
 			CameraDefaults.FlushParameters();
@@ -429,7 +442,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private void GroupChanged(object sender, SelectionChangedEventArgs e)
 	{
-		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null || DiagnosticsSection == null)
+		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null || DiagnosticsSection == null || PerformanceSection == null)
 		{
 			return;
 		}
@@ -452,6 +465,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)AnnotationSection).Visibility = (Visibility)((selectedIndex != 6) ? 2 : 0);
 		((UIElement)AboutSection).Visibility = (Visibility)((selectedIndex != 7) ? 2 : 0);
 		((UIElement)DiagnosticsSection).Visibility = (Visibility)((selectedIndex != 8) ? 2 : 0);
+		((UIElement)PerformanceSection).Visibility = (Visibility)((selectedIndex != 9) ? 2 : 0);
 		RefreshWelcomeStates();
 	}
 
@@ -471,6 +485,8 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)HelperSection).Visibility = Visibility.Collapsed;
 		((UIElement)AnnotationSection).Visibility = Visibility.Collapsed;
 		((UIElement)AboutSection).Visibility = Visibility.Collapsed;
+		((UIElement)DiagnosticsSection).Visibility = Visibility.Collapsed;
+		((UIElement)PerformanceSection).Visibility = Visibility.Collapsed;
 		RefreshWelcomeStates();
 	}
 
@@ -884,6 +900,68 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 			DiagnosticsStatus.Text = "生成失败：" + ex.Message;
 			AppLog.Error("diagnostics", "bundle failed: " + ex.Message);
+		}
+	}
+
+	private async void MeasurePerformance(object sender, RoutedEventArgs e)
+	{
+		if (_perfBusy)
+		{
+			return;
+		}
+		_perfBusy = true;
+		CancellationTokenSource cts = new CancellationTokenSource();
+		_perfCts = cts;
+		PerformanceMeasureButton.IsEnabled = false;
+		PerformanceBusy.Visibility = Visibility.Visible;
+		PerformanceStatus.Text = "正在实测约 2 秒，请保持此窗口可见…";
+		PerformancePercent.Text = "—%";
+		PerformanceGrade.Text = "检测中";
+		try
+		{
+			MainWindow? main = Application.Current.MainWindow as MainWindow;
+			PerformanceReport report = await DevicePerformance.MeasureAsync(() =>
+			{
+				if (main != null)
+				{
+					return main.GetPerformanceCounters();
+				}
+				return new PerformanceCounters(0L, 0L, 0L, 0.0, false, false, null, WsDrawCanvasHost.IsHardwareAvailable);
+			});
+			if (cts.IsCancellationRequested)
+			{
+				return;
+			}
+			PerformancePercent.Text = report.Percent + "%";
+			PerformanceGrade.Text = report.Grade;
+			PerformanceStatus.Text = "已完成本设备实测。可重新检测以反映当前负载。";
+			PerformanceUiText.Text = "界面：" + report.UiText;
+			PerformanceDxText.Text = "绘制：" + report.DxText;
+			PerformanceStreamText.Text = "实况：" + report.StreamText;
+			AppLog.Info("performance", $"score={report.Percent}% grade={report.Grade} uiP95={report.UiP95Ms:F1}ms dxFps={report.DxFps:F1} delivery={report.DeliveryPercent:F0}%");
+		}
+		catch (Exception ex)
+		{
+			if (!cts.IsCancellationRequested)
+			{
+				PerformanceStatus.Text = "检测失败：" + ex.Message;
+				PerformanceGrade.Text = "待测";
+				AppLog.Error("performance", "measure failed: " + ex.Message);
+			}
+		}
+		finally
+		{
+			if (ReferenceEquals(_perfCts, cts))
+			{
+				_perfCts = null;
+			}
+			cts.Dispose();
+			_perfBusy = false;
+			if (!_updateClosing)
+			{
+				PerformanceMeasureButton.IsEnabled = true;
+				PerformanceBusy.Visibility = Visibility.Collapsed;
+			}
 		}
 	}
 

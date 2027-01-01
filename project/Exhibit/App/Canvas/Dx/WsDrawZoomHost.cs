@@ -104,6 +104,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 	private float _hoverRadiusPx = -1f;
 
 	private bool _crosshairOn;
+	private bool _navigationMode;
 	private bool _liveEnabledSet = true;
 
 	// 诊断/自检
@@ -158,10 +159,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		{
 			return false;
 		}
-		if (c.Tool != AnnotationTool.Pen && c.Tool != AnnotationTool.Eraser)
-		{
-			return false;
-		}
+		// 移动/批注/橡皮共用同一张常驻 DX 画布：工具切换只改输入模式，
+		// 不再显隐原生子窗口、拆建墨迹层或搬移工具条，从机制上消除交接闪屏与视频跳帧。
 		// 接管迟滞：页面切换间隙（ShowPage 先置空文档/关输入，再异步挂新页）保持接管，
 		// 避免隐藏子窗口+浮层再重开造成闪屏；新文档挂上后由 SyncFrame 换绑路径自动重建。
 		if (_active)
@@ -328,6 +327,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		// 原生 LiveInputInner 自画原始点停用（详见 SyncCursorMode 注释）
 		_liveEnabledSet = false;
 		SetLiveEnabled(false);
+		_navigationMode = false;
+		SetNavigationMode(false);
 		SyncCursorMode(c);
 		RebuildInkFull();
 		AppLog.Debug("wsdraw", "zoom host activated");
@@ -793,6 +794,12 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private void SyncCursorMode(ZoomCanvas c)
 	{
+		bool navigation = c.Tool == AnnotationTool.Move;
+		if (navigation != _navigationMode)
+		{
+			_navigationMode = navigation;
+			SetNavigationMode(navigation);
+		}
 		bool eraser = c.Tool == AnnotationTool.Eraser;
 		if (eraser != _crosshairOn)
 		{
@@ -1030,8 +1037,9 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 	private void ProcessEvent(WsDrawInputEvent e)
 	{
 		ZoomCanvas? c = _canvas;
-		if (c == null)
+		if (c == null || c.Tool == AnnotationTool.Move)
 		{
+			// 移动模式由原生导航路径直接改视图；输入队列仍需正常排空，但不能落成笔画。
 			return;
 		}
 		if (e.IsPalm)

@@ -7914,6 +7914,20 @@ public partial class MainWindow : Window, IComponentConnector
 
 	internal bool DxCompareActiveForTest => _dxCompare?.IsActive == true;
 
+	/// <summary>设置页“性能”检测读取的实时计数器（相机交付、DX 渲染统计与硬件加速状态）。</summary>
+	internal PerformanceCounters GetPerformanceCounters()
+	{
+		return new PerformanceCounters(
+			_camera.Received,
+			_presenter?.Presented ?? 0L,
+			_presenter?.BusySkipped ?? 0L,
+			_presenter?.UploadMilliseconds ?? 0.0,
+			_presenter?.Enabled == true,
+			_dxZoom?.IsActive == true,
+			_dxZoom?.IsActive == true ? _dxZoom.GetStats() : null,
+			WsDrawCanvasHost.IsHardwareAvailable);
+	}
+
 	internal bool DxPopupActiveForTest => _dxPopup?.IsActive == true;
 
 	internal WsDrawAirspacePopup? DxPopupForTest => _dxPopup;

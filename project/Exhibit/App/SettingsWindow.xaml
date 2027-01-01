@@ -155,6 +155,7 @@
             <ListBoxItem Content="批注" Tag="Pen" />
             <ListBoxItem Content="关于" Tag="Info" />
             <ListBoxItem Content="诊断" Tag="Settings" />
+            <ListBoxItem Content="性能" Tag="Performance" />
           </ListBox>
           <Border Grid.Row="2" Background="#F4F9FF" CornerRadius="9" Padding="10,8" Margin="0,10,0,0">
             <StackPanel Orientation="Horizontal">
@@ -421,6 +422,49 @@
                   <Button Content="打开日志文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenLogFolder" />
                   <Button Content="打开诊断文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenDiagnostics" Margin="8,0,0,0" />
                 </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer Name="PerformanceSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="性能" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="实测本设备的界面帧间隔、DX 绘制与实况画面交付，给出综合百分比与评价。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}" Padding="20,18">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0">
+                  <TextBlock x:Name="PerformancePercent" Text="—%" FontSize="46" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" MinWidth="128" />
+                  <Border Background="#FFFFFFFF" CornerRadius="11" Padding="13,5" VerticalAlignment="Center">
+                    <TextBlock x:Name="PerformanceGrade" Text="待测" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                  </Border>
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock x:Name="PerformanceStatus" Text="点击「开始检测」测量约 2 秒。" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                  <ProgressBar x:Name="PerformanceBusy" IsIndeterminate="True" Height="6" Margin="0,10,0,0" Visibility="Collapsed" />
+                  <Button x:Name="PerformanceMeasureButton" Content="开始检测" c:ButtonGlyph.Icon="Focus" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Margin="0,10,0,0" Click="MeasurePerformance" AutomationProperties.Name="开始性能检测" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="实测明细" FontWeight="SemiBold" Margin="0,0,0,10" />
+                <TextBlock x:Name="PerformanceUiText" Text="界面：待检测" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,7" />
+                <TextBlock x:Name="PerformanceDxText" Text="绘制：待检测" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,7" />
+                <TextBlock x:Name="PerformanceStreamText" Text="实况：待检测" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}">
+              <StackPanel>
+                <TextBlock Text="评估方法" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <TextBlock Text="界面流畅度 50%：2 秒内的 95% 帧间隔与最大卡顿，越接近显示器刷新率越高。" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <TextBlock Text="绘制能力 30%：DX 引擎实测帧率、平均帧间隔与 GPU 硬件加速状态。" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <TextBlock Text="画面交付 20%：实况帧交付率、跳帧与拷贝耗时；实况未采集时按绘制表现折算。" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                <TextBlock Text="评价：85% 以上「流畅」、70%「良好」、50%「一般」、30%「偏慢」、其余「吃力」。" FontSize="11.5" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap" />
               </StackPanel>
             </Border>
           </StackPanel>

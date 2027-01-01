@@ -103,6 +103,9 @@ internal class WsDrawCanvasHost : HwndHost
 	private static extern void wsd_set_live_enable(IntPtr canvas, int on);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_set_navigation_mode(IntPtr canvas, int on);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_live_set_instances(IntPtr canvas, int pane, float[]? instances, int count);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
@@ -477,6 +480,15 @@ internal class WsDrawCanvasHost : HwndHost
 		if (_canvas != IntPtr.Zero)
 		{
 			wsd_set_crosshair(_canvas, on ? 1 : 0);
+		}
+	}
+
+	/// <summary>移动导航模式：单指针拖动直接平移视图，双指与滚轮沿用原生手势。</summary>
+	public void SetNavigationMode(bool on)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_set_navigation_mode(_canvas, on ? 1 : 0);
 		}
 	}
 

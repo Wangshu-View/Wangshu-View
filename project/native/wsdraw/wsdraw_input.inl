@@ -452,6 +452,9 @@ static void HandlePointerMessage(WsdCanvas* c, UINT msg, WPARAM w) {
 
 	WsdPtrState* st = FindPtr(c, pid);
 	unsigned lastFrame = st ? st->lastFrame : 0;
+	float navLastX = st ? st->lastX : 0.0f;
+	float navLastY = st ? st->lastY : 0.0f;
+	bool navActive = st && st->active;
 	bool firstEmitted = false;
 	// 注意：系统返回的历史帧数组是“最新在前”（下标 0 = 当前帧，末尾 = 最旧帧），必须倒序遍历还原时间顺序
 	for (int ii = (int)hc - 1; ii >= 0; ii--) {
@@ -497,6 +500,15 @@ static void HandlePointerMessage(WsdCanvas* c, UINT msg, WPARAM w) {
 		double t = pi->PerformanceCount ? (QpcToMs((long long)pi->PerformanceCount) - c->inT0) : (NowMs() - c->inT0);
 		bool palm = kind == 1 && c->palmThresholdPx > 0 && (cw >= c->palmThresholdPx || ch >= c->palmThresholdPx);
 		if (palm) flags |= 8;
+		if (c->navigationMode && type == 1 && navActive && CountActivePointers(c) <= 1) {
+			// 历史帧可能一次返回多个点：逐点推进上一坐标，不能每点都从同一旧位置计算位移。
+			ApplyViewGesture(c, 0.0f, 0.0f, 1.0f, (float)pt.x - navLastX, (float)pt.y - navLastY);
+			c->viewVersion++;
+		}
+		navLastX = (float)pt.x;
+		navLastY = (float)pt.y;
+		if (type == 0) navActive = true;
+		if (type == 2 || type == 3) navActive = false;
 		PushInput(c, type, kind, (unsigned)pid, flags, (float)pt.x, (float)pt.y, pressure, t, isNewest ? 0 : 1, (unsigned)pi->frameId, cw, ch);
 		if (!palm) {
 			LiveInput(c, type, kind, (unsigned)pid, flags, (float)pt.x, (float)pt.y, t);
@@ -545,9 +557,15 @@ static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 	}
 	if (m == WM_ERASEBKGND) return 1;
 	if (m == WM_SETCURSOR) {
-		if (cv && cv->crosshair && LOWORD(l) == HTCLIENT) {
-			SetCursor(LoadCursorA(nullptr, IDC_CROSS));
-			return TRUE;
+		if (cv && LOWORD(l) == HTCLIENT) {
+			if (cv->navigationMode) {
+				SetCursor(LoadCursorA(nullptr, IDC_HAND));
+				return TRUE;
+			}
+			if (cv->crosshair) {
+				SetCursor(LoadCursorA(nullptr, IDC_CROSS));
+				return TRUE;
+			}
 		}
 	}
 	if (cv) {
@@ -588,6 +606,10 @@ static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 			return 0;
 		case WM_MOUSEMOVE: {
 			float mx = (float)GET_X_LPARAM(l), my = (float)GET_Y_LPARAM(l);
+			if (cv->navigationMode && cv->mouseDown) {
+				ApplyViewGesture(cv, 0.0f, 0.0f, 1.0f, mx - cv->mouseLastX, my - cv->mouseLastY);
+				cv->viewVersion++;
+			}
 			if (cv->hoverRadius > 0) {
 				int hp = -1;
 				{
