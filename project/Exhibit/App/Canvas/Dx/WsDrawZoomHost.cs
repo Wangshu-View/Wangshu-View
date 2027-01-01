@@ -292,8 +292,10 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		PushInitialView(c);
 		SyncStyle(c);
 		_crosshairOn = false;
-		_liveEnabledSet = true;
-		SetLiveEnabled(true);
+		// 绘制与橡皮共用同一份几何：实时预览一律由托管 InkBuilder 的渲染节点驱动（wsd_live_set_instances），
+		// 原生 LiveInputInner 自画原始点停用（详见 SyncCursorMode 注释）
+		_liveEnabledSet = false;
+		SetLiveEnabled(false);
 		SyncCursorMode(c);
 		RebuildInkFull();
 		AppLog.Debug("wsdraw", "zoom host activated");
@@ -738,9 +740,11 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			_crosshairOn = eraser;
 			SetCrosshair(eraser);
 		}
-		// 橡皮工具下原生实时层必须停用，否则拖动擦除会被画成墨迹；软笔改由托管驱动变半径实时层
-		bool soft = c.Tool == AnnotationTool.Pen && c.InkSettings.Kind == BrushKind.Soft;
-		bool wantLive = !eraser && !soft;
+		// 实时预览与橡皮必须基于同一份节点几何：
+		// 原生自动实时层用输入原始点 + 固定半径画（不做 InkPositionFilter 平滑、不做 InkModeler 收笔），
+		// 而提交后的 CachedInkStroke / 橡皮切段用的是 InkBuilder 滤波后的节点，两者错位会出现“两套墨迹”。
+		// 因此原生自动实时层恒关，所有笔刷的实时预览都由托管 InkBuilder 的 CopyRenderedNodes 推到实时层。
+		const bool wantLive = false;
 		if (wantLive != _liveEnabledSet)
 		{
 			_liveEnabledSet = wantLive;
@@ -1073,13 +1077,10 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		float? pressure = e.Kind == WsDrawPointerKind.Pen ? e.Pressure : (float?)null;
 		_builder.Append(new InkSample[] { new InkSample(p, screen, e.TimeMs, pressure) });
 		_lastEventTime = e.TimeMs;
-		if (_builder.Settings.Kind == BrushKind.Soft)
-		{
-			PushSoftLive(-1);
-		}
+		PushLive(-1);
 	}
 
-	private void PushSoftLive(int pane)
+	private void PushLive(int pane)
 	{
 		if (_builder == null)
 		{

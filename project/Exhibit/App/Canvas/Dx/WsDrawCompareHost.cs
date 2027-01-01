@@ -844,7 +844,6 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 	private void SyncCursorMode(CompareView v)
 	{
 		bool eraser = false;
-		bool soft = false;
 		for (int i = 0; i < _paneCount; i++)
 		{
 			ZoomCanvas? c = _panes[i].Canvas;
@@ -852,17 +851,15 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			{
 				eraser = true;
 			}
-			else if (c != null && c.Tool == AnnotationTool.Pen && c.InkSettings.Kind == BrushKind.Soft)
-			{
-				soft = true;
-			}
 		}
 		if (eraser != _crosshairOn)
 		{
 			_crosshairOn = eraser;
 			SetCrosshair(eraser);
 		}
-		bool wantLive = !eraser && !soft;
+		// 与单页一致：原生自动实时层恒关，所有笔刷的实时预览都由托管 InkBuilder 渲染节点推到实时层，
+		// 保证实时几何、提交几何、橡皮切段几何是同一份（绘制与橡皮同一张画布）
+		const bool wantLive = false;
 		if (wantLive != _liveEnabledSet)
 		{
 			_liveEnabledSet = wantLive;
@@ -1247,13 +1244,10 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 		float? pressure = e.Kind == WsDrawPointerKind.Pen ? e.Pressure : (float?)null;
 		_builder.Append(new InkSample[] { new InkSample(pt, screen, e.TimeMs, pressure) });
 		_lastEventTime = e.TimeMs;
-		if (_builder.Settings.Kind == BrushKind.Soft)
-		{
-			PushSoftLive(paneIndex);
-		}
+		PushLive(paneIndex);
 	}
 
-	private void PushSoftLive(int paneIndex)
+	private void PushLive(int paneIndex)
 	{
 		if (_builder == null)
 		{
