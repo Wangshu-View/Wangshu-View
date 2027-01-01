@@ -61,6 +61,8 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private bool _introSkipped;
 
+	private Button[] _navChildButtons = Array.Empty<Button>();
+
 	private readonly TaskCompletionSource _introCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
 	private static readonly Brush UpdateSuccessBrush = FrozenBrush(47, 122, 87);
@@ -82,7 +84,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 		}), (DispatcherPriority)2);
 		List<string> passed = new List<string>();
-		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 10, "设置包含启动与硬件、批注、诊断、性能在内的十组");
+		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 10, "设置包含启动与硬件、批注、诊断、性能在内的全部十项");
 		ShowWelcome();
 		UpdateLayout();
 		Check(((UIElement)WelcomeSection).IsVisible && (int)((UIElement)StorageSection).Visibility == 2 && (int)((UIElement)AboutSection).Visibility == 2 && ((Selector)Groups).SelectedIndex == -1, "进入设置默认显示欢迎页");
@@ -120,6 +122,15 @@ public partial class SettingsWindow : Window, IComponentConnector
 		Check(DevicePerformance.GradeFor(92) == "流畅" && DevicePerformance.GradeFor(75) == "良好"
 			&& DevicePerformance.GradeFor(55) == "一般" && DevicePerformance.GradeFor(35) == "偏慢"
 			&& DevicePerformance.GradeFor(15) == "吃力", "性能评价按分级给出两字结论");
+		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
+		UpdateLayout();
+		Check(!NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Expand", "设备与维护大项可折叠");
+		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
+		UpdateLayout();
+		Check(NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Collapse", "设备与维护大项可展开");
+		NavPerformanceButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+		UpdateLayout();
+		Check(((Selector)Groups).SelectedIndex == 9 && ((UIElement)PerformanceSection).IsVisible, "点击折叠分类中的性能子项可进入性能页");
 		ShowWelcome();
 		string albumProfile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report)), "album-profile-" + Guid.NewGuid().ToString("N").Substring(0, 6));
 		Directory.CreateDirectory(albumProfile);
@@ -195,7 +206,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		using (JsonDocument jsonDocument = JsonDocument.Parse(File.ReadAllText(profileFile)))
 		{
 			Check(!jsonDocument.RootElement.TryGetProperty("CompactAlbum", out var _), "保存设置时不再写入废弃的相册比例字段");
-			Brush foreground = ((Control)(ListBoxItem)((ItemsControl)Groups).Items[4]).Foreground;
+			Brush foreground = NavDisplayTitle.Foreground;
 			SolidColorBrush val3 = (SolidColorBrush)(object)((foreground is SolidColorBrush) ? foreground : null);
 			Check(val3 != null && val3.Color == ((SolidColorBrush)FindResource((object)"AccentVioletText")).Color, "主题即时更新已存在控件的动态资源");
 			((Selector)Groups).SelectedIndex = 5;
@@ -389,6 +400,12 @@ public partial class SettingsWindow : Window, IComponentConnector
 	public SettingsWindow()
 	{
 		InitializeComponent();
+		_navChildButtons = new Button[]
+		{
+			NavStorageButton, NavAlbumButton, NavScanButton, NavCameraButton, NavAppearanceButton,
+			NavStartupButton, NavPenButton, NavAboutButton, NavDiagnosticsButton, NavPerformanceButton
+		};
+		SyncNavSelection(-1);
 		StoragePath.Text = CaptureStore.Folder;
 		((Selector)StartupScope).SelectedIndex = (int)AlbumStartupSettings.Load();
 		SharpAlbumToggle.IsChecked = PresentationSettings.Current.SharpAlbumThumbnails;
@@ -466,7 +483,77 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)AboutSection).Visibility = (Visibility)((selectedIndex != 7) ? 2 : 0);
 		((UIElement)DiagnosticsSection).Visibility = (Visibility)((selectedIndex != 8) ? 2 : 0);
 		((UIElement)PerformanceSection).Visibility = (Visibility)((selectedIndex != 9) ? 2 : 0);
+		SyncNavSelection(selectedIndex);
 		RefreshWelcomeStates();
+	}
+
+	private void NavItemClick(object sender, RoutedEventArgs e)
+	{
+		if (sender is Button button && int.TryParse((string?)button.Tag, out int index))
+		{
+			((Selector)Groups).SelectedIndex = index;
+		}
+	}
+
+	private void NavGroupToggle(object sender, EventArgs e)
+	{
+		if (sender is not Button button || button.Tag is not string key)
+		{
+			return;
+		}
+		if (FindName("Nav" + key + "Children") is not StackPanel children || FindName("Nav" + key + "Arrow") is not Controls.LineIcon arrow)
+		{
+			return;
+		}
+		bool expanded = children.Visibility == Visibility.Visible;
+		children.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+		arrow.Kind = expanded ? "Expand" : "Collapse";
+	}
+
+	private void EnsureNavGroupVisible(int index)
+	{
+		string key = index switch
+		{
+			0 or 1 => "Photos",
+			2 or 3 => "Capture",
+			4 or 6 => "Display",
+			_ => "System"
+		};
+		if (FindName("Nav" + key + "Children") is StackPanel children && children.Visibility != Visibility.Visible)
+		{
+			children.Visibility = Visibility.Visible;
+			if (FindName("Nav" + key + "Arrow") is Controls.LineIcon arrow)
+			{
+				arrow.Kind = "Collapse";
+			}
+		}
+	}
+
+	private void SyncNavSelection(int selectedIndex)
+	{
+		if (_navChildButtons.Length == 0)
+		{
+			return;
+		}
+		for (int i = 0; i < _navChildButtons.Length; i++)
+		{
+			Button button = _navChildButtons[i];
+			bool selected = i == selectedIndex;
+			if (selected)
+			{
+				button.SetResourceReference(Button.BackgroundProperty, "SelectionBackground");
+			}
+			else
+			{
+				button.ClearValue(Button.BackgroundProperty);
+			}
+			button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentVioletText" : "TextPrimary");
+			button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+		}
+		if (selectedIndex >= 0)
+		{
+			EnsureNavGroupVisible(selectedIndex);
+		}
 	}
 
 	private void ShowWelcome()
@@ -487,6 +574,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)AboutSection).Visibility = Visibility.Collapsed;
 		((UIElement)DiagnosticsSection).Visibility = Visibility.Collapsed;
 		((UIElement)PerformanceSection).Visibility = Visibility.Collapsed;
+		SyncNavSelection(-1);
 		RefreshWelcomeStates();
 	}
 
