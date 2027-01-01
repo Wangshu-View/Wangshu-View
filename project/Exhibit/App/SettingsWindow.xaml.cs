@@ -42,6 +42,8 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private bool _restoringSpeedEraser;
 
+	private bool _restoringLogLevel;
+
 	private bool _updateBusy;
 
 	private bool _updateExitStarted;
@@ -75,7 +77,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 		}), (DispatcherPriority)2);
 		List<string> passed = new List<string>();
-		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 8, "设置包含启动与硬件、批注在内的八组");
+		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 9, "设置包含启动与硬件、批注、诊断在内的九组");
 		ShowWelcome();
 		UpdateLayout();
 		Check(((UIElement)WelcomeSection).IsVisible && (int)((UIElement)StorageSection).Visibility == 2 && (int)((UIElement)AboutSection).Visibility == 2 && ((Selector)Groups).SelectedIndex == -1, "进入设置默认显示欢迎页");
@@ -97,6 +99,16 @@ public partial class SettingsWindow : Window, IComponentConnector
 		ImageSource source = AboutLogo.Source;
 		BitmapSource val = (BitmapSource)(object)((source is BitmapSource) ? source : null);
 		Check(val != null && val.PixelWidth == 256, "关于页使用256像素原图而非放大ICO首帧");
+		((Selector)Groups).SelectedIndex = 8;
+		UpdateLayout();
+		Check(((UIElement)DiagnosticsSection).IsVisible && !((UIElement)AboutSection).IsVisible && LogLevelBox.Items.Count == 4 && DiagnosticsStatus != null, "诊断页显示日志等级、诊断包与日志文件夹入口");
+		AppLogLevel savedLevel = AppLog.Level;
+		_restoringLogLevel = false;
+		LogLevelBox.SelectedIndex = 3 - (int)AppLogLevel.Debug;
+		Check(AppLog.Level == AppLogLevel.Debug, "日志等级切换为调试立即生效");
+		LogLevelBox.SelectedIndex = 3 - (int)savedLevel;
+		Check(AppLog.Level == savedLevel, "日志等级可恢复原值");
+		ShowWelcome();
 		string albumProfile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report)), "album-profile-" + Guid.NewGuid().ToString("N").Substring(0, 6));
 		Directory.CreateDirectory(albumProfile);
 		string profileFile = Path.Combine(albumProfile, "presentation.json");
@@ -369,6 +381,16 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((Selector)StartupScope).SelectedIndex = (int)AlbumStartupSettings.Load();
 		SharpAlbumToggle.IsChecked = PresentationSettings.Current.SharpAlbumThumbnails;
 		SpeedEraserToggle.IsChecked = SpeedEraserSettings.Current.Enabled;
+		_restoringLogLevel = true;
+		try
+		{
+			LogLevelBox.SelectedIndex = 3 - (int)AppLog.Level;
+		}
+		finally
+		{
+			_restoringLogLevel = false;
+		}
+		LogFolderText.Text = "日志目录：" + AppLog.Directory + "（按天分文件，保留 14 天；单文件超过 4MB 自动轮转）";
 		_restoringPalm = true;
 		try
 		{
@@ -407,7 +429,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private void GroupChanged(object sender, SelectionChangedEventArgs e)
 	{
-		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null)
+		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null || DiagnosticsSection == null)
 		{
 			return;
 		}
@@ -429,6 +451,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)HelperSection).Visibility = (Visibility)((selectedIndex != 5) ? 2 : 0);
 		((UIElement)AnnotationSection).Visibility = (Visibility)((selectedIndex != 6) ? 2 : 0);
 		((UIElement)AboutSection).Visibility = (Visibility)((selectedIndex != 7) ? 2 : 0);
+		((UIElement)DiagnosticsSection).Visibility = (Visibility)((selectedIndex != 8) ? 2 : 0);
 		RefreshWelcomeStates();
 	}
 
@@ -823,6 +846,61 @@ public partial class SettingsWindow : Window, IComponentConnector
 				_restoringSharpAlbum = false;
 			}
 			MessageBox.Show((Window)(object)this, "高清缩略图设置未保存：" + ex.Message);
+		}
+	}
+
+	private void LogLevelChanged(object sender, SelectionChangedEventArgs e)
+	{
+		if (!IsLoaded || _restoringLogLevel || LogLevelBox == null)
+		{
+			return;
+		}
+		if (LogLevelBox.SelectedItem is ComboBoxItem { Tag: string tag } && Enum.TryParse<AppLogLevel>(tag, ignoreCase: true, out AppLogLevel level))
+		{
+			AppLog.Level = level;
+		}
+	}
+
+	private void CreateDiagnostics(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			DiagnosticsStatus.Text = "正在生成诊断包…";
+			string path = DiagnosticBundle.Create();
+			AppLog.Info("diagnostics", "bundle created: " + path);
+			DiagnosticsStatus.Text = "已生成：" + path;
+			try
+			{
+				Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"")
+				{
+					UseShellExecute = true
+				});
+			}
+			catch (Exception)
+			{
+			}
+		}
+		catch (Exception ex)
+		{
+			DiagnosticsStatus.Text = "生成失败：" + ex.Message;
+			AppLog.Error("diagnostics", "bundle failed: " + ex.Message);
+		}
+	}
+
+	private void OpenLogFolder(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			string text = AppLog.Directory;
+			Directory.CreateDirectory(text);
+			Process.Start(new ProcessStartInfo(text)
+			{
+				UseShellExecute = true
+			});
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show((Window)(object)this, "无法打开日志目录：" + ex.Message);
 		}
 	}
 

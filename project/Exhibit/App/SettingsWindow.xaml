@@ -154,6 +154,7 @@
             <ListBoxItem Content="启动与硬件" Tag="Settings" />
             <ListBoxItem Content="批注" Tag="Pen" />
             <ListBoxItem Content="关于" Tag="Info" />
+            <ListBoxItem Content="诊断" Tag="Settings" />
           </ListBox>
           <Border Grid.Row="2" Background="#F4F9FF" CornerRadius="9" Padding="10,8" Margin="0,10,0,0">
             <StackPanel Orientation="Horizontal">
@@ -385,6 +386,43 @@
               </StackPanel>
             </Border>
             <TextBlock Text="GPLv3 开源许可 · Copyright 2026 Wangshu-View" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer Name="DiagnosticsSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="诊断" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="日志等级、诊断包与日志文件。反馈问题时附上诊断包，可定位大多数环境与运行问题。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="日志等级" FontWeight="SemiBold" />
+                <TextBlock Text="日常使用保持“信息”。排查绘制、输入或相机问题时临时切到“调试”，会记录更细的渲染与输入轨迹（日志增长更快，定位后建议切回）。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,8,0,4" />
+                <ComboBox Name="LogLevelBox" Style="{StaticResource Field}" SelectionChanged="LogLevelChanged" AutomationProperties.Name="日志等级">
+                  <ComboBoxItem Content="仅错误（最少）" Tag="Error" />
+                  <ComboBoxItem Content="警告及以上" Tag="Warn" />
+                  <ComboBoxItem Content="信息（默认）" Tag="Info" />
+                  <ComboBoxItem Content="调试（最详细）" Tag="Debug" />
+                </ComboBox>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="诊断包" FontWeight="SemiBold" />
+                <TextBlock Text="一键收集：环境信息、程序集校验、最近日志、性能与相机诊断、设置项。不包含照片原图与批注内容，可直接发给开发者。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,8,0,10" />
+                <Button x:Name="CreateDiagnosticsButton" Content="生成诊断包" c:ButtonGlyph.Icon="Import" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Click="CreateDiagnostics" AutomationProperties.Name="生成诊断包" />
+                <TextBlock x:Name="DiagnosticsStatus" Text="" FontSize="11" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap" Margin="0,9,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="日志与诊断文件" FontWeight="SemiBold" />
+                <TextBlock x:Name="LogFolderText" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,10" />
+                <StackPanel Orientation="Horizontal">
+                  <Button Content="打开日志文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenLogFolder" />
+                  <Button Content="打开诊断文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenDiagnostics" Margin="8,0,0,0" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
 

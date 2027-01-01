@@ -7,9 +7,18 @@ using System.Threading.Tasks;
 
 namespace Exhibit.App.Diagnostics;
 
+/// <summary>日志等级（数值越大越严重；低于当前等级的不写入）。</summary>
+public enum AppLogLevel
+{
+	Debug = 0,
+	Info = 1,
+	Warn = 2,
+	Error = 3
+}
+
 /// <summary>
 /// 统一文本日志：data/logs/wangshu-yyyyMMdd.log，按天分文件、单文件超 4MB 轮转 .1，保留最近 14 天。
-/// 用于问题排查（渲染回退、设置卡顿、橡皮/手势异常、更新与相机错误等）；导出诊断包时一并带上。
+/// 等级由“设置 → 诊断”控制（data/log-level.txt，默认 Info）；导出诊断包时一并带上最近日志。
 /// </summary>
 internal static class AppLog
 {
@@ -17,9 +26,65 @@ internal static class AppLog
 
 	private static readonly string LogDir = Path.Combine(AppContext.BaseDirectory, "data", "logs");
 
+	private static readonly string LevelFile = Path.Combine(AppContext.BaseDirectory, "data", "log-level.txt");
+
+	private static int _minLevel = -1;
+
 	private static bool _initialized;
 
 	public static string Directory => LogDir;
+
+	public static AppLogLevel Level
+	{
+		get
+		{
+			EnsureLevel();
+			return (AppLogLevel)_minLevel;
+		}
+		set
+		{
+			int next = Math.Clamp((int)value, 0, 3);
+			lock (Gate)
+			{
+				_minLevel = next;
+			}
+			try
+			{
+				System.IO.Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "data"));
+				File.WriteAllText(LevelFile, ((AppLogLevel)next).ToString());
+			}
+			catch (Exception)
+			{
+			}
+			Info("settings", "log-level=" + (AppLogLevel)next);
+		}
+	}
+
+	private static void EnsureLevel()
+	{
+		if (_minLevel >= 0)
+		{
+			return;
+		}
+		lock (Gate)
+		{
+			if (_minLevel >= 0)
+			{
+				return;
+			}
+			_minLevel = (int)AppLogLevel.Info;
+			try
+			{
+				if (File.Exists(LevelFile) && Enum.TryParse<AppLogLevel>(File.ReadAllText(LevelFile).Trim(), ignoreCase: true, out AppLogLevel parsed))
+				{
+					_minLevel = (int)parsed;
+				}
+			}
+			catch (Exception)
+			{
+			}
+		}
+	}
 
 	public static void Initialize()
 	{
@@ -28,6 +93,7 @@ internal static class AppLog
 			return;
 		}
 		_initialized = true;
+		EnsureLevel();
 		try
 		{
 			System.IO.Directory.CreateDirectory(LogDir);
@@ -40,21 +106,35 @@ internal static class AppLog
 				Error("crash", "unobserved-task: " + e.Exception);
 			};
 			Prune();
-			Info("app", $"startup build={typeof(App).Assembly.GetName().Version} os={Environment.OSVersion.VersionString} x64={Environment.Is64BitProcess} cpu={Environment.ProcessorCount}");
+			Info("app", $"startup build={typeof(App).Assembly.GetName().Version} os={Environment.OSVersion.VersionString} x64={Environment.Is64BitProcess} cpu={Environment.ProcessorCount} log={Level}");
 		}
 		catch (Exception)
 		{
 		}
 	}
 
+	public static void Debug(string area, string message)
+	{
+		if ((int)AppLogLevel.Debug >= (int)Level)
+		{
+			Write("DEBUG", area, message);
+		}
+	}
+
 	public static void Info(string area, string message)
 	{
-		Write("INFO", area, message);
+		if ((int)AppLogLevel.Info >= (int)Level)
+		{
+			Write("INFO", area, message);
+		}
 	}
 
 	public static void Warn(string area, string message)
 	{
-		Write("WARN", area, message);
+		if ((int)AppLogLevel.Warn >= (int)Level)
+		{
+			Write("WARN", area, message);
+		}
 	}
 
 	public static void Error(string area, string message)

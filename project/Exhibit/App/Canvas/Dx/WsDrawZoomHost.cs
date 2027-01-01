@@ -296,6 +296,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		SetLiveEnabled(true);
 		SyncCursorMode(c);
 		RebuildInkFull();
+		AppLog.Debug("wsdraw", "zoom host activated");
 		ActiveChanged?.Invoke(true);
 		return true;
 	}
@@ -342,6 +343,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		}
 		if (was)
 		{
+			AppLog.Debug("wsdraw", "zoom host deactivated");
 			ActiveChanged?.Invoke(false);
 		}
 	}
