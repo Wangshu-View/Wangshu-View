@@ -208,11 +208,11 @@
                 <StackPanel>
                   <Button x:Name="NavCaptureHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="Capture" Click="NavGroupToggle" AutomationProperties.Name="展开或收起影像与采集">
                     <DockPanel>
-                      <c:LineIcon x:Name="NavCaptureArrow" Kind="Collapse" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <c:LineIcon x:Name="NavCaptureArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
                       <TextBlock Text="影像与采集" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
                     </DockPanel>
                   </Button>
-                  <StackPanel Name="NavCaptureChildren">
+                  <StackPanel Name="NavCaptureChildren" Visibility="Collapsed">
                     <Button x:Name="NavCameraButton" Style="{StaticResource NavChildButton}" Tag="3" Click="NavItemClick" Content="摄像头" />
                     <Button x:Name="NavScanButton" Style="{StaticResource NavChildButton}" Tag="2" Click="NavItemClick" Content="扫描算法" />
                   </StackPanel>
@@ -222,11 +222,11 @@
                 <StackPanel>
                   <Button x:Name="NavPhotosHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="Photos" Click="NavGroupToggle" AutomationProperties.Name="展开或收起照片与存储">
                     <DockPanel>
-                      <c:LineIcon x:Name="NavPhotosArrow" Kind="Collapse" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <c:LineIcon x:Name="NavPhotosArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
                       <TextBlock Text="照片与存储" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
                     </DockPanel>
                   </Button>
-                  <StackPanel Name="NavPhotosChildren">
+                  <StackPanel Name="NavPhotosChildren" Visibility="Collapsed">
                     <Button x:Name="NavStorageButton" Style="{StaticResource NavChildButton}" Tag="0" Click="NavItemClick" Content="存储" />
                     <Button x:Name="NavAlbumButton" Style="{StaticResource NavChildButton}" Tag="1" Click="NavItemClick" Content="相册" />
                   </StackPanel>
@@ -236,11 +236,11 @@
                 <StackPanel>
                   <Button x:Name="NavDisplayHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="Display" Click="NavGroupToggle" AutomationProperties.Name="展开或收起外观与批注">
                     <DockPanel>
-                      <c:LineIcon x:Name="NavDisplayArrow" Kind="Collapse" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <c:LineIcon x:Name="NavDisplayArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
                       <TextBlock x:Name="NavDisplayTitle" Text="外观与批注" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
                     </DockPanel>
                   </Button>
-                  <StackPanel Name="NavDisplayChildren">
+                  <StackPanel Name="NavDisplayChildren" Visibility="Collapsed">
                     <Button x:Name="NavAppearanceButton" Style="{StaticResource NavChildButton}" Tag="4" Click="NavItemClick" Content="外观与音效" />
                     <Button x:Name="NavPenButton" Style="{StaticResource NavChildButton}" Tag="6" Click="NavItemClick" Content="批注" />
                   </StackPanel>
@@ -250,11 +250,11 @@
                 <StackPanel>
                   <Button x:Name="NavSystemHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="System" Click="NavGroupToggle" AutomationProperties.Name="展开或收起设备与维护">
                     <DockPanel>
-                      <c:LineIcon x:Name="NavSystemArrow" Kind="Collapse" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <c:LineIcon x:Name="NavSystemArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
                       <TextBlock Text="设备与维护" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
                     </DockPanel>
                   </Button>
-                  <StackPanel Name="NavSystemChildren">
+                  <StackPanel Name="NavSystemChildren" Visibility="Collapsed">
                     <Button x:Name="NavStartupButton" Style="{StaticResource NavChildButton}" Tag="5" Click="NavItemClick" Content="启动与硬件" />
                     <Button x:Name="NavPerformanceButton" Style="{StaticResource NavChildButton}" Tag="9" Click="NavItemClick" Content="性能" />
                     <Button x:Name="NavDiagnosticsButton" Style="{StaticResource NavChildButton}" Tag="8" Click="NavItemClick" Content="诊断" />

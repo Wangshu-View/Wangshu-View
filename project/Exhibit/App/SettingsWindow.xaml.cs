@@ -122,15 +122,19 @@ public partial class SettingsWindow : Window, IComponentConnector
 		Check(DevicePerformance.GradeFor(92) == "流畅" && DevicePerformance.GradeFor(75) == "良好"
 			&& DevicePerformance.GradeFor(55) == "一般" && DevicePerformance.GradeFor(35) == "偏慢"
 			&& DevicePerformance.GradeFor(15) == "吃力", "性能评价按分级给出两字结论");
-		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
+		ShowWelcome();
 		UpdateLayout();
-		Check(!NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Expand", "设备与维护大项可折叠");
+		Check(!NavCaptureChildren.IsVisible && !NavPhotosChildren.IsVisible && !NavDisplayChildren.IsVisible
+			&& !NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Expand", "四大分类默认闭合");
 		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
 		UpdateLayout();
 		Check(NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Collapse", "设备与维护大项可展开");
 		NavPerformanceButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 		UpdateLayout();
-		Check(((Selector)Groups).SelectedIndex == 9 && ((UIElement)PerformanceSection).IsVisible, "点击折叠分类中的性能子项可进入性能页");
+		Check(((Selector)Groups).SelectedIndex == 9 && ((UIElement)PerformanceSection).IsVisible && NavSystemChildren.IsVisible, "点击分类中的性能子项可进入性能页");
+		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
+		UpdateLayout();
+		Check(!NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Expand", "设备与维护大项可折叠");
 		ShowWelcome();
 		string albumProfile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report)), "album-profile-" + Guid.NewGuid().ToString("N").Substring(0, 6));
 		Directory.CreateDirectory(albumProfile);
@@ -510,6 +514,22 @@ public partial class SettingsWindow : Window, IComponentConnector
 		arrow.Kind = expanded ? "Expand" : "Collapse";
 	}
 
+	private void CollapseAllNavGroups()
+	{
+		string[] keys = new string[] { "Capture", "Photos", "Display", "System" };
+		for (int i = 0; i < keys.Length; i++)
+		{
+			if (FindName("Nav" + keys[i] + "Children") is StackPanel children)
+			{
+				children.Visibility = Visibility.Collapsed;
+			}
+			if (FindName("Nav" + keys[i] + "Arrow") is Controls.LineIcon arrow)
+			{
+				arrow.Kind = "Expand";
+			}
+		}
+	}
+
 	private void EnsureNavGroupVisible(int index)
 	{
 		string key = index switch
@@ -575,6 +595,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)DiagnosticsSection).Visibility = Visibility.Collapsed;
 		((UIElement)PerformanceSection).Visibility = Visibility.Collapsed;
 		SyncNavSelection(-1);
+		CollapseAllNavGroups();
 		RefreshWelcomeStates();
 	}
 
