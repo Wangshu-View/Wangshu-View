@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -110,7 +110,7 @@ internal sealed class InkGpuLayer : InkLayerBase, IDisposable
 			{
 				return null;
 			}
-			// GPU 路径目前为实验开关：D3DImage 在多画布（对比模式）与虚拟显示适配器下会与 WPF 渲染线程互等卡死，
+			// GPU 路径目前为实验开关：D3DImage 在多画布与虚拟显示适配器下会与 WPF 渲染线程互等卡死，
 			// 默认关闭，始终使用稳定的分层位图层 InkBitmapLayer；只有显式设置 WS_INK_GPU=1 才启用。
 			if (Environment.GetEnvironmentVariable("WS_INK_GPU") != "1")
 			{

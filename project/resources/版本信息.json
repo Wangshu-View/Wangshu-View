@@ -1,5 +1,5 @@
-{
-  "build": "0.1.8-dev-20261230",
+﻿{
+  "build": "0.1.8-20270101",
   "created": "2026-12-30T19:50:00+08:00",
   "selfContained": true,
   "entry": "Exhibit.exe",

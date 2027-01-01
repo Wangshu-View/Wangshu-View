@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -243,25 +243,6 @@ public partial class App : Application
 				try
 				{
 					Environment.ExitCode = await WsDrawEraseChecks.RunAsync(wsReport);
-				}
-				catch (Exception wsEx)
-				{
-					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
-					Environment.ExitCode = 1;
-				}
-				Shutdown();
-			}));
-			return;
-		}
-		if (args != null && args.Length == 2 && args[0] == "--wsdraw-compare")
-		{
-			string wsReport = args[1];
-			ShutdownMode = (ShutdownMode)2;
-			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
-			{
-				try
-				{
-					Environment.ExitCode = await WsDrawCompareChecks.RunAsync(wsReport);
 				}
 				catch (Exception wsEx)
 				{

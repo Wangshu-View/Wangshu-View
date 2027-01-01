@@ -52,19 +52,7 @@ internal sealed class WsDrawAirspacePopup : IDisposable
 
 	private bool _hiddenForMinimize;
 
-	private FrameworkElement? _extra;
-
-	private FrameworkElement? _anchor;
-
-	private Grid? _extraWrap;
-
 	public bool IsActive => _active;
-
-	/// <summary>附加浮层（例如对比模式的窗格隔框/角标/标题条），定位到 anchor 元素矩形；可为 null。</summary>
-	public FrameworkElement? ExtraLayer => _extra;
-
-	/// <summary>附加浮层是否需要重新布局（窗口摆放后回调）。</summary>
-	public Action? ExtraLayout { get; set; }
 
 	/// <summary>浮层窗口是否已创建并显示。</summary>
 	public bool IsLayerOpen => _source != null && _source.RootVisual != null;
@@ -79,53 +67,6 @@ internal sealed class WsDrawAirspacePopup : IDisposable
 		_owner = owner;
 		_host = host;
 		_layer = layer;
-	}
-
-	/// <summary>设置/清除附加浮层及其锚定元素（界面缩放不影响锚点所在网格坐标系）。</summary>
-	public void SetExtra(FrameworkElement? extra, FrameworkElement? anchor)
-	{
-		if (ReferenceEquals(_extra, extra) && ReferenceEquals(_anchor, anchor))
-		{
-			return;
-		}
-		DetachExtra();
-		_extra = extra;
-		_anchor = anchor;
-		if (_active)
-		{
-			AttachExtra();
-			ForcePlace();
-		}
-	}
-
-	private void AttachExtra()
-	{
-		if (_wrap == null || _extra == null || _extraWrap != null)
-		{
-			return;
-		}
-		Grid host = new Grid
-		{
-			HorizontalAlignment = HorizontalAlignment.Left,
-			VerticalAlignment = VerticalAlignment.Top,
-			IsHitTestVisible = true
-		};
-		host.Children.Add(_extra);
-		_wrap.Children.Add(host);
-		_extraWrap = host;
-	}
-
-	private void DetachExtra()
-	{
-		if (_extraWrap != null)
-		{
-			if (_extra != null)
-			{
-				_extraWrap.Children.Remove(_extra);
-			}
-			_wrap?.Children.Remove(_extraWrap);
-			_extraWrap = null;
-		}
 	}
 
 	public void SetActive(bool on)
@@ -187,7 +128,6 @@ internal sealed class WsDrawAirspacePopup : IDisposable
 				_layer.PreviewKeyDown += OnLayerKeyDown;
 			}
 			_active = true;
-			AttachExtra();
 			ForcePlace();
 			ShowWindow(src.Handle, SW_SHOWNOACTIVATE);
 			_hiddenForMinimize = false;
@@ -240,7 +180,6 @@ internal sealed class WsDrawAirspacePopup : IDisposable
 			src.RootVisual = null;
 			src.Dispose();
 		}
-		DetachExtra();
 		if (_wrap != null)
 		{
 			_wrap.Children.Remove(_layer);
@@ -309,14 +248,6 @@ internal sealed class WsDrawAirspacePopup : IDisposable
 		int h = (int)Math.Round(_host.ActualHeight * dpi.DpiScaleY);
 		Diag = "target=" + x + "," + y + "," + w + "," + h + " hwnd=" + src.Handle;
 		SetWindowPos(src.Handle, IntPtr.Zero, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
-		if (_extraWrap != null && _extra != null && _anchor != null && _host.IsAncestorOf(_anchor))
-		{
-			Point ap = _anchor.TransformToVisual(_host).Transform(new Point(0.0, 0.0));
-			_extraWrap.Margin = new Thickness(Math.Round(ap.X), Math.Round(ap.Y), 0.0, 0.0);
-			_extraWrap.Width = Math.Round(_anchor.ActualWidth);
-			_extraWrap.Height = Math.Round(_anchor.ActualHeight);
-		}
-		ExtraLayout?.Invoke();
 	}
 
 	private void OnLayerKeyDown(object sender, KeyEventArgs e)
