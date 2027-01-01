@@ -264,18 +264,35 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			}
 			if (!_active)
 			{
-				if (Visibility != Visibility.Visible)
+				// 引擎保温：渲染线程未停时先重建窗格状态再显示子窗口，避免空白帧闪烁
+				bool warm = IsStarted && CanvasHandle != IntPtr.Zero;
+				if (!warm)
 				{
-					Visibility = Visibility.Visible;
-					(VisualTreeHelper.GetParent(this) as UIElement)?.UpdateLayout();
-					if (CanvasHandle == IntPtr.Zero)
+					if (Visibility != Visibility.Visible)
 					{
-						return; // 等下一帧窗口建好
+						Visibility = Visibility.Visible;
+						(VisualTreeHelper.GetParent(this) as UIElement)?.UpdateLayout();
+						if (CanvasHandle == IntPtr.Zero)
+						{
+							return; // 等下一帧窗口建好
+						}
+					}
+					if (!Activate(v))
+					{
+						return;
 					}
 				}
-				if (!Activate(v))
+				else
 				{
-					return;
+					if (!Activate(v))
+					{
+						return;
+					}
+					if (Visibility != Visibility.Visible)
+					{
+						Visibility = Visibility.Visible;
+						(VisualTreeHelper.GetParent(this) as UIElement)?.UpdateLayout();
+					}
 				}
 			}
 			SyncFrame(v);
@@ -293,7 +310,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			}
 			try
 			{
-				Deactivate();
+				Deactivate(false);
 			}
 			catch (Exception)
 			{
@@ -418,7 +435,7 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 		}
 	}
 
-	private void Deactivate()
+	private void Deactivate(bool keepEngine = true)
 	{
 		bool was = _active;
 		_active = false;
@@ -438,7 +455,11 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 				SetEraserHover(0f);
 				SetCrosshair(false);
 				SetVsync(true);
-				Stop();
+				if (!keepEngine)
+				{
+					// 仅设备丢失等致命场景才真正停引擎；常规停用保温（杀线程+重启是闪屏主源）
+					Stop();
+				}
 			}
 		}
 		catch (Exception)
@@ -454,17 +475,20 @@ internal sealed class WsDrawCompareHost : WsDrawCanvasHost
 			}
 			_panes[i] = new PaneRt();
 		}
-		try
+		if (!keepEngine)
 		{
-			if (CanvasHandle != IntPtr.Zero)
+			try
 			{
-				SetPaneCount(0);
+				if (CanvasHandle != IntPtr.Zero)
+				{
+					SetPaneCount(0);
+				}
 			}
+			catch (Exception)
+			{
+			}
+			_paneCount = 0;
 		}
-		catch (Exception)
-		{
-		}
-		_paneCount = 0;
 		Visibility = Visibility.Collapsed;
 		if (was)
 		{

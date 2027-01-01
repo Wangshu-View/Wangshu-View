@@ -200,18 +200,35 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			}
 			if (!_active)
 			{
-				if (Visibility != Visibility.Visible)
+				// 引擎保温：渲染线程未停时先把内容同步好再显示子窗口，避免陈旧/空白帧闪烁
+				bool warm = IsStarted && CanvasHandle != IntPtr.Zero;
+				if (!warm)
 				{
-					Visibility = Visibility.Visible;
-					(VisualTreeHelper.GetParent(this) as UIElement)?.UpdateLayout();
-					if (CanvasHandle == IntPtr.Zero)
+					if (Visibility != Visibility.Visible)
 					{
-						return; // 等下一帧窗口建好
+						Visibility = Visibility.Visible;
+						(VisualTreeHelper.GetParent(this) as UIElement)?.UpdateLayout();
+						if (CanvasHandle == IntPtr.Zero)
+						{
+							return; // 等下一帧窗口建好
+						}
+					}
+					if (!Activate())
+					{
+						return;
 					}
 				}
-				if (!Activate())
+				else
 				{
-					return;
+					if (!Activate())
+					{
+						return;
+					}
+					if (Visibility != Visibility.Visible)
+					{
+						Visibility = Visibility.Visible;
+						(VisualTreeHelper.GetParent(this) as UIElement)?.UpdateLayout();
+					}
 				}
 			}
 			SyncFrame(c);
@@ -230,7 +247,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			}
 			try
 			{
-				Deactivate();
+				Deactivate(false);
 			}
 			catch (Exception)
 			{
@@ -246,7 +263,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 	private bool Activate()
 	{
 		ZoomCanvas c = _canvas!;
-		if (!IsStarted && !Start())
+		bool fresh = !IsStarted;
+		if (fresh && !Start())
 		{
 			LastError = "wsd_start 失败";
 			return false;
@@ -261,10 +279,14 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		c.SetDxOverlayActive(true);
 		_docStrokes = _doc.Strokes;
 		_docStrokes.StrokesChanged += OnStrokesChanged;
-		_scenePage = null;
-		_sceneImage = null;
-		_sceneRotation = -1;
-		_sceneFrameVer = -1;
+		if (fresh)
+		{
+			// 冷启动才清场景缓存；保温重启时原生仍持有场景与墨迹，避免全量重传造成的闪屏
+			_scenePage = null;
+			_sceneImage = null;
+			_sceneRotation = -1;
+			_sceneFrameVer = -1;
+		}
 		_liveColor = null;
 		_liveRadius = -1;
 		_lastNativeView = new float[6] { float.NaN, 0f, 0f, float.NaN, 0f, 0f };
@@ -305,7 +327,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private long _commitsAtActivate;
 
-	private void Deactivate()
+	private void Deactivate(bool keepEngine = true)
 	{
 		bool was = _active;
 		_active = false;
@@ -332,7 +354,11 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				SetEraserHover(0f);
 				SetCrosshair(false);
 				SetVsync(true);
-				Stop();
+				if (!keepEngine)
+				{
+					// 仅设备丢失等致命场景才真正停引擎；常规停用保温（杀线程+重启是闪屏主源）
+					Stop();
+				}
 			}
 		}
 		catch (Exception)
