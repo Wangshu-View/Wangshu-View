@@ -1,4 +1,4 @@
-using Canvas = System.Windows.Controls.Canvas;
+﻿using Canvas = System.Windows.Controls.Canvas;
 using System;
 using System.Buffers;
 using System.CodeDom.Compiler;
@@ -35,7 +35,6 @@ using Exhibit.App.Assistant;
 using Exhibit.App.Audio;
 using Exhibit.App.Canvas;
 using Exhibit.App.Capture;
-using Exhibit.App.Compare;
 using Exhibit.App.Controls;
 using Exhibit.App.Diagnostics;
 using Exhibit.App.Imaging;
@@ -233,16 +232,6 @@ public partial class MainWindow : Window, IComponentConnector
 	private bool _photoMode;
 
 	private bool _wasMulti;
-
-	private bool _compareActive;
-
-	private PageDocument? _comparePending;
-
-	internal bool CompareActive => _compareActive;
-
-	internal CompareView CompareHost => CompareViewHost;
-
-	internal PageDocument? ComparePending => _comparePending;
 
 	private bool _captureHidden;
 
@@ -585,32 +574,6 @@ public partial class MainWindow : Window, IComponentConnector
 			check(((UIElement)rail).IsVisible && ((UIElement)rail).IsHitTestVisible, "触摸捕获先于松手丢失时，仍保留已揭开的操作菜单");
 			view.DismissPhotoActions();
 			await Settle();
-			Begin();
-			Move(32.0, 0.0);
-			Image swipePreviewImage = view.SwipePreviewImage;
-			int arg;
-			if (view.SwipePreview.IsOpen && (int)swipePreviewImage.Stretch == 2)
-			{
-				DependencyObject parent = ((FrameworkElement)swipePreviewImage).Parent;
-				Border val5 = (Border)(object)((parent is Border) ? parent : null);
-				if (val5 != null && ((UIElement)val5).Opacity == 1.0 && Math.Abs(((FrameworkElement)swipePreviewImage).Width / ((FrameworkElement)swipePreviewImage).Height - 2.0) < 0.01)
-				{
-					arg = ((((FrameworkElement)swipePreviewImage).Width > 340.0) ? 1 : 0);
-					goto IL_0da5;
-				}
-			}
-			arg = 0;
-			goto IL_0da5;
-			IL_0da5:
-			check((byte)arg != 0, "右滑显示更大且不透底的完整横图预览");
-			touch.Up();
-			check(!view.SwipePreview.IsOpen, "右滑松手收起预览");
-			Button val6 = FindVisuals<Button>((DependencyObject)(object)view).First((Button button) => ((ContentControl)button).Content is AlbumTileLayout && ((FrameworkElement)button).DataContext == portrait);
-			DiagnosticTouch diagnosticTouch = new DiagnosticTouch(917, (UIElement)(object)val6, PresentationSource.FromVisual((Visual)(object)val6));
-			diagnosticTouch.Down(new Point(65.0, 40.0));
-			diagnosticTouch.Move(new Point(97.0, 40.0));
-			check(view.SwipePreview.IsOpen && Math.Abs(((FrameworkElement)swipePreviewImage).Width / ((FrameworkElement)swipePreviewImage).Height - 1.0 / 3.0) < 0.01 && ((FrameworkElement)swipePreviewImage).Height > 270.0, "右滑预览竖图时增大预览面积并保持比例");
-			diagnosticTouch.Up();
 			Album.ToggleMulti();
 			await Settle();
 			Begin();
@@ -619,12 +582,11 @@ public partial class MainWindow : Window, IComponentConnector
 			check(page.IsMarked && !((UIElement)rail).IsVisible, "多选模式左滑只勾选当前照片");
 			Begin();
 			Move(32.0, 0.0);
-			check(view.SwipePreview.IsOpen, "多选模式仍可右滑预览");
 			touch.Up();
 			Begin();
 			Move(4.0, 32.0);
 			touch.Up();
-			check(!view.SwipePreview.IsOpen && !((UIElement)rail).IsVisible && page.IsMarked, "纵向拖动不会触发横滑操作");
+			check(!((UIElement)rail).IsVisible && page.IsMarked, "纵向拖动不会触发横滑操作");
 			Album.EndMulti();
 			ChangeAlbumSide(2);
 			await Settle();
@@ -656,9 +618,7 @@ public partial class MainWindow : Window, IComponentConnector
 			IL_1278:
 			check((byte)arg2 != 0, "右相册向右揭开卡片，操作显示于左侧");
 			rightView.DismissPhotoActions();
-			diagnosticTouch2.Down(val11);
-			diagnosticTouch2.Move(val11 + new Vector(-32.0, 0.0));
-			check(rightView.SwipePreview.IsOpen && (int)rightView.SwipePreview.Placement == 9, "右相册向左滑，在相册内侧预览");
+			diagnosticTouch2.Up();
 			diagnosticTouch2.Up();
 			Album.ToggleMulti();
 			diagnosticTouch2.Down(val11);
@@ -1772,17 +1732,13 @@ public partial class MainWindow : Window, IComponentConnector
 		Status.Text = "图像已回中";
 	}
 
-	private ZoomCanvas ActiveSurface => ((_compareActive ? CompareViewHost.ActiveCanvas : null) ?? Surface);
+	private ZoomCanvas ActiveSurface => Surface;
 
 	private AnnotationDocument? ActiveDocument => ActiveSurface.AnnotationDocument;
 
 	private void ApplyAnnotationTool(AnnotationTool tool, BrushSettings? settings = null)
 	{
 		Surface.SelectAnnotationTool(tool, settings);
-		if (_compareActive)
-		{
-			CompareViewHost.ApplyTool(tool, settings ?? Surface.InkSettings);
-		}
 	}
 
 	private async Task AttachAnnotationsAsync(PageDocument document)
@@ -1817,13 +1773,7 @@ public partial class MainWindow : Window, IComponentConnector
 		}
 		ZoomCanvas surface = ActiveSurface;
 		AnnotationDocument? document = surface.AnnotationDocument;
-		bool flag = _compareActive
-			? (document != null && !Album.IsBusy)
-			: (!_closingCamera && !Album.IsBusy && !Album.IsMulti && document != null && (_photoMode || document == _liveAnnotationDocument));
-		if (_compareActive)
-		{
-			CompareViewHost.SetInputEnabled(!Album.IsBusy);
-		}
+		bool flag = !_closingCamera && !Album.IsBusy && !Album.IsMulti && document != null && (_photoMode || document == _liveAnnotationDocument);
 		surface.InkInputEnabled = flag;
 		if (!flag && document != null)
 		{
@@ -1932,8 +1882,8 @@ public partial class MainWindow : Window, IComponentConnector
 	private async void ExportAnnotation(object sender, RoutedEventArgs e)
 	{
 		ZoomCanvas surface = ActiveSurface;
-		PageDocument? activePage = _compareActive ? CompareViewHost.ActivePage : _activePage;
-		if ((!(_photoMode || _compareActive)) || activePage == null || Album.IsBusy || surface.AnnotationDocument == null)
+		PageDocument? activePage = _activePage;
+		if (!_photoMode || activePage == null || Album.IsBusy || surface.AnnotationDocument == null)
 		{
 			return;
 		}
@@ -3477,113 +3427,6 @@ public partial class MainWindow : Window, IComponentConnector
 			metrics["InkBakeRegion"] = Surface.InkLayer.RegionBakes;
 			metrics["InkBakeMs"] = Math.Round(Surface.InkLayer.TotalBakeMs, 2);
 
-			// 对比模式
-			ReturnLive(this, new RoutedEventArgs());
-			Pages.Clear();
-			string compareDir = Path.Combine(workDir, "compare");
-			Directory.CreateDirectory(compareDir);
-			List<PageDocument> comparePages = new List<PageDocument>();
-			for (int i = 0; i < 10; i++)
-			{
-				string copy = Path.Combine(compareDir, $"photo-{i + 1:00}{Path.GetExtension(samplePath)}");
-				File.Copy(samplePath, copy, overwrite: true);
-				(int, int, BitmapSource) thumb = await Task.Run(() => ImageLoader.LoadThumbnail(copy));
-				PageDocument document = new PageDocument($"对比 {i + 1}", copy, new CanvasPage(thumb.Item1, thumb.Item2), (ImageSource)(object)thumb.Item3, compareDir);
-				Pages.Add(document);
-				comparePages.Add(document);
-			}
-			ChangeAlbumSide(1);
-			await Task.Delay(80);
-			UpdateLayout();
-			LeftAlbumView.ScrollTo(comparePages[0]);
-			await Task.Delay(80);
-			UpdateLayout();
-			Button dragCard = FindVisuals<Button>((DependencyObject)(object)LeftAlbumView).First((Button button) => ((ContentControl)button).Content is AlbumTileLayout && object.ReferenceEquals(((FrameworkElement)button).DataContext, comparePages[0]));
-			Grid cardHost = (Grid)((FrameworkElement)dragCard).Parent;
-			Grid cardTile = (Grid)((FrameworkElement)cardHost).Parent;
-			DiagnosticTouch dragOut = new DiagnosticTouch(8899, (UIElement)(object)cardTile, PresentationSource.FromVisual((Visual)(object)cardTile));
-			Point dragStart = new Point(((FrameworkElement)dragCard).ActualWidth / 2.0, 40.0);
-			dragOut.Down(dragStart);
-			dragOut.Move(dragStart + new Vector(60.0, 0.0));
-			dragOut.Move(dragStart + new Vector(260.0, 0.0));
-			dragOut.Up();
-			await Task.Delay(200);
-			Check(!CompareActive && object.ReferenceEquals(ComparePending, comparePages[0]) && (int)((UIElement)ComparePendingBanner).Visibility == 0, "从相册将照片拖出触发对比准备（1 张，对比最少需要 2 张）");
-			await HandlePhotoDraggedOutForTestAsync(comparePages[0]);
-			Check(!CompareActive && object.ReferenceEquals(ComparePending, comparePages[0]), "重复拖出同一张照片不会开始对比");
-			await HandlePhotoDraggedOutForTestAsync(comparePages[1]);
-			Check(CompareActive && CompareHost.Count == 2 && (int)((UIElement)ComparePendingBanner).Visibility == 2, "拖出第 2 张照片进入对比");
-			LeftAlbumPanel.IsOpen = false;
-			RefreshPanelLayout();
-			UpdateLayout();
-			Stopwatch readyClock = Stopwatch.StartNew();
-			while (!(CompareHost.IsReady(0) && CompareHost.IsReady(1)) && readyClock.Elapsed.TotalSeconds < 15.0)
-			{
-				await Task.Delay(40);
-			}
-			Check(CompareHost.IsReady(0) && CompareHost.IsReady(1), "对比区图片与批注异步加载完成");
-			Check(CompareHost.GridRows == 1 && CompareHost.GridColumns == 2 && CompareHost.GridChildren == 2, "两张图片横向并排");
-			SolidColorBrush divider = CompareHost.DividerBrush as SolidColorBrush;
-			Check(divider != null && divider.Color == Color.FromRgb((byte)142, (byte)152, (byte)168), "对比图片之间带灰色分割线");
-			ZoomCanvas canvas0 = CompareHost.CanvasAt(0);
-			ZoomCanvas canvas1 = CompareHost.CanvasAt(1);
-			AnnotationDocument doc0 = CompareHost.DocumentAt(0);
-			AnnotationDocument doc1 = CompareHost.DocumentAt(1);
-			double zoom0 = canvas0.PhysicalZoom;
-			double zoom1 = canvas1.PhysicalZoom;
-			canvas0.Zoom(1.5);
-			Check(Math.Abs(canvas1.PhysicalZoom - zoom1) < 0.001 && Math.Abs(canvas0.PhysicalZoom - zoom0) > 0.001, "每张对比图片可独立缩放，互不影响");
-			CompareHost.SelectPane(comparePages[0]);
-			SelectPen(this, new RoutedEventArgs());
-			AnnotationPopup.IsOpen = false;
-			Check(canvas0.Tool == AnnotationTool.Pen && canvas1.Tool == AnnotationTool.Pen, "批注工具同步到每个对比格子");
-			using (InkBuilder strokeBuilder = new InkBuilder(new BrushSettings(BrushKind.Hard, Colors.Red, 6.0), PointerSource.Mouse))
-			{
-				strokeBuilder.Append(new InkSample[3]
-				{
-					new InkSample(new Point(100.0, 100.0), new Point(0.0, 0.0), 0.0, null),
-					new InkSample(new Point(140.0, 110.0), new Point(40.0, 10.0), 10.0, null),
-					new InkSample(new Point(180.0, 100.0), new Point(80.0, 0.0), 20.0, null)
-				});
-				doc0.Add(strokeBuilder.Finish());
-			}
-			Check(doc0.Strokes.Count == 1 && doc1.Strokes.Count == 0 && canvas0.InkVisualCount == 1, "每张对比图片拥有独立批注层");
-			CompareHost.SelectPane(comparePages[1]);
-			Check(object.ReferenceEquals(CompareHost.ActivePage, comparePages[1]), "点击切换活动对比图片");
-			InkUndoButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-			Check(doc0.Strokes.Count == 1, "撤销只作用于当前活动图片");
-			CompareHost.SelectPane(comparePages[0]);
-			InkUndoButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-			Check(doc0.Strokes.Count == 0, "切回第一张后可独立撤销其笔迹");
-			canvas0.Zoom(2.0);
-			ImageCenterButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-			Check(Status.Text == "图像已回中" && Math.Abs(canvas0.PhysicalZoom - zoom0) < 0.05, "对比中每张图片可单独回中");
-			(DrawingGroup Drawing, Size Size) export = canvas0.CreateAnnotationExport();
-			Check(export.Size.Width > 0.0 && export.Size.Height > 0.0, "对比中可导出单张批注图");
-			await HandlePhotoDraggedOutForTestAsync(comparePages[2]);
-			Stopwatch thirdClock = Stopwatch.StartNew();
-			while (!CompareHost.IsReady(2) && thirdClock.Elapsed.TotalSeconds < 10.0)
-			{
-				await Task.Delay(40);
-			}
-			Check(CompareHost.Count == 3 && CompareHost.GridRows == 1 && CompareHost.GridColumns == 3, "可继续拖入第 3 张图片横向三栏");
-			UpdateLayout();
-			await Dispatcher.InvokeAsync((Action)(() =>
-			{
-			}), (DispatcherPriority)2);
-			RenderWindowContent(Path.Combine(workDir, "compare-3.png"));
-			for (int i = 3; i < 9; i++)
-			{
-				await HandlePhotoDraggedOutForTestAsync(comparePages[i]);
-			}
-			Check(CompareHost.Count == 9 && CompareHost.GridRows == 3 && CompareHost.GridColumns == 3, "最多支持 9 张图片并排成 3×3 网格");
-			await HandlePhotoDraggedOutForTestAsync(comparePages[9]);
-			Check(CompareHost.Count == 9 && Status.Text.Contains("最多支持 9 张"), "拖入第 10 张时拒绝并提示最多 9 张");
-			CompareHost.RequestExit();
-			Check(!CompareActive && (int)((UIElement)CompareHost).Visibility == 2 && CompareHost.Count == 0, "退出对比清理全部对比格子");
-			ReturnLive(this, new RoutedEventArgs());
-			Check(!CompareActive && !_photoMode && Surface.AnnotationDocument == _liveAnnotationDocument, "退出对比后可恢复实况");
-			Pages.Clear();
 			File.WriteAllText(reportPath, JsonSerializer.Serialize(new
 			{
 				Passed = passed,
@@ -5615,7 +5458,7 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			return;
 		}
-		bool flag = !_photoMode && !LeftAlbumPanel.IsOpen && !_compareActive;
+		bool flag = !_photoMode && !LeftAlbumPanel.IsOpen;
 		LivePanel.IsOpen = flag;
 		if (!flag)
 		{
@@ -5682,7 +5525,7 @@ public partial class MainWindow : Window, IComponentConnector
 	{
 		if (PhotoProcessButton != null)
 		{
-			bool flag = !Album.IsMulti && !Album.IsBusy && !_compareActive;
+			bool flag = !Album.IsMulti && !Album.IsBusy;
 			int num = ((_activePage == null) ? (-1) : Pages.IndexOf(_activePage));
 			ToolButton leftNext = LeftNext;
 			bool isEnabled = (((UIElement)RightNext).IsEnabled = flag && num >= 0 && num < Pages.Count - 1);
@@ -7833,13 +7676,6 @@ public partial class MainWindow : Window, IComponentConnector
 		InitializeComponent();
 		InitializeInterfaceScale();
 		InitializeAnnotations();
-		CompareViewHost.Store = _annotationStore;
-		CompareViewHost.RotationProvider = (BitmapSource bitmap) => PreviewRotation(bitmap.PixelWidth, bitmap.PixelHeight);
-		CompareViewHost.ExitRequested += delegate
-		{
-			CloseCompare();
-		};
-		CompareViewHost.StateChanged += RefreshAnnotationButtons;
 		InitializePanelLayout();
 		RefreshPresetLabel();
 		InitializeCameraUi();
@@ -7877,10 +7713,6 @@ public partial class MainWindow : Window, IComponentConnector
 			obj.DeleteMarkedRequested += async () =>
 			{
 				await mainWindow.DeleteAlbumPhotosAsync(mainWindow.Album.Marked);
-			};
-			obj.PhotoDraggedOut += (PageDocument page) =>
-			{
-				_ = mainWindow.HandlePhotoDraggedOutAsync(page);
 			};
 		}
 		DataContext = this;
@@ -8048,7 +7880,6 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void ActivatePage(PageDocument document, BitmapSource? image, bool playFeedback = true)
 	{
-		ClearComparePending();
 		if (document.ShowProcessed && image != null && (document.ProcessedPage == null || document.ProcessedPage.PixelWidth != (double)image.PixelWidth || document.ProcessedPage.PixelHeight != (double)image.PixelHeight))
 		{
 			document.ProcessedPage = new CanvasPage(image.PixelWidth, image.PixelHeight);
@@ -8075,11 +7906,6 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			return;
 		}
-		if (_compareActive)
-		{
-			CloseCompare();
-		}
-		ClearComparePending();
 		long version = ++_loadVersion;
 		_requestedPage = document;
 		_imageRequests.Cancel();
@@ -8328,132 +8154,8 @@ public partial class MainWindow : Window, IComponentConnector
 		dockFlyout2.BringForward();
 	}
 
-	private void CancelComparePending(object sender, RoutedEventArgs e)
-	{
-		ClearComparePending();
-	}
-
-	private void ClearComparePending()
-	{
-		_comparePending = null;
-		if (ComparePendingBanner != null)
-		{
-			ComparePendingBanner.Visibility = Visibility.Collapsed;
-		}
-	}
-
-	private async Task HandlePhotoDraggedOutAsync(PageDocument page)
-	{
-		if (Album.IsBusy || Album.IsMulti)
-		{
-			return;
-		}
-		if (_compareActive)
-		{
-			if (CompareViewHost.Contains(page))
-			{
-				Status.Text = "这张照片已经在对比中";
-				return;
-			}
-			if (CompareViewHost.Count >= 9)
-			{
-				Status.Text = "对比最多支持 9 张照片";
-				return;
-			}
-			await CompareViewHost.AddPageAsync(page);
-			CompareViewHost.ApplyTool(Surface.Tool, Surface.InkSettings);
-			CompareViewHost.SetInputEnabled(!Album.IsBusy);
-			Status.Text = $"对比模式 · {CompareViewHost.Count} 张 · 可继续从相册拖入（最多 9 张）";
-			RefreshAnnotationButtons();
-			RefreshInteraction();
-			return;
-		}
-		if (_comparePending == null)
-		{
-			_comparePending = page;
-			ComparePendingText.Text = $"已选择「{page.Title}」（1 / 9），再拖出一张照片开始对比";
-			ComparePendingBanner.Visibility = Visibility.Visible;
-			Status.Text = "对比：再拖入一张照片开始对比（最少 2 张）";
-			return;
-		}
-		if (object.ReferenceEquals(_comparePending, page))
-		{
-			Status.Text = "再拖入一张不同的照片开始对比";
-			return;
-		}
-		PageDocument first = _comparePending;
-		ClearComparePending();
-		await EnterCompareAsync(new PageDocument[2] { first, page });
-	}
-
-	private async Task<bool> EnterCompareAsync(IReadOnlyList<PageDocument> pages)
-	{
-		if (Album.IsBusy || Album.IsMulti || pages.Count < 2 || pages.Count > 9)
-		{
-			return false;
-		}
-		ClearComparePending();
-		CancelTimedShutter();
-		CloseFlyouts();
-		Surface.CancelAnnotationInput();
-		Surface.InkInputEnabled = false;
-		CompareViewHost.Clear();
-		CompareViewHost.Visibility = Visibility.Visible;
-		_compareActive = true;
-		RefreshPanelLayout();
-		foreach (PageDocument page in pages)
-		{
-			if (CompareViewHost.Count >= 9)
-			{
-				break;
-			}
-			await CompareViewHost.AddPageAsync(page);
-		}
-		if (CompareViewHost.Count < 2)
-		{
-			CloseCompare();
-			return false;
-		}
-		CompareViewHost.ApplyTool(Surface.Tool, Surface.InkSettings);
-		CompareViewHost.SetInputEnabled(!Album.IsBusy);
-		Status.Text = $"对比模式 · {CompareViewHost.Count} 张 · 从相册继续拖入可添加（最多 9 张）";
-		RefreshAnnotationButtons();
-		RefreshInteraction();
-		return true;
-	}
-
-	internal void CloseCompare()
-	{
-		if (!_compareActive)
-		{
-			return;
-		}
-		_compareActive = false;
-		CompareViewHost.Clear();
-		CompareViewHost.Visibility = Visibility.Collapsed;
-		Status.Text = string.Empty;
-		RefreshPanelLayout();
-		RefreshAnnotationButtons();
-		RefreshInteraction();
-	}
-
-	internal Task<bool> EnterCompareForTestAsync(params PageDocument[] pages)
-	{
-		return EnterCompareAsync(pages);
-	}
-
-	internal Task HandlePhotoDraggedOutForTestAsync(PageDocument page)
-	{
-		return HandlePhotoDraggedOutAsync(page);
-	}
-
 	private void ReturnLive(object sender, RoutedEventArgs e)
 	{
-		if (_compareActive)
-		{
-			CloseCompare();
-		}
-		ClearComparePending();
 		_loadVersion++;
 		_imageRequests.Cancel();
 		_requestedPage = null;

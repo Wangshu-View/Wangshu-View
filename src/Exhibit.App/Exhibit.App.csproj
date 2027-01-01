@@ -6,8 +6,8 @@
     <StartupObject>Exhibit.App.Program</StartupObject>
     <AssemblyName>Exhibit</AssemblyName>
     <RootNamespace>Exhibit.App</RootNamespace>
-    <Version>0.1.8-dev</Version>
-    <InformationalVersion>0.1.8-dev</InformationalVersion>
+    <Version>0.1.8</Version>
+    <InformationalVersion>0.1.8</InformationalVersion>
     <AssemblyTitle>望舒展台</AssemblyTitle>
     <Product>望舒展台 · Wangshu View</Product>
     <Description>望舒展台 / Wangshu View</Description>
@@ -43,7 +43,6 @@
     <Page Remove="Album/AlbumView.xaml" />
     <Page Remove="Annotations/PalmCalibrationWindow.xaml" />
     <Page Remove="Update/UpdateProgressWindow.xaml" />
-    <Page Remove="Compare/CompareView.xaml" />
     <Page Remove="Assistant/AssistantSettingsView.xaml" />
     <Page Remove="Capture/CameraPanel.xaml" />
     <Page Remove="Capture/FocusCalibrationWindow.xaml" />
@@ -59,7 +58,6 @@
     <Page Include="Album/AlbumView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="album/albumview.xaml" />
     <Page Include="Annotations/PalmCalibrationWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="annotations/palmcalibrationwindow.xaml" />
     <Page Include="Update/UpdateProgressWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="update/updateprogresswindow.xaml" />
-    <Page Include="Compare/CompareView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="compare/compareview.xaml" />
     <Page Include="Assistant/AssistantSettingsView.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="assistant/assistantsettingsview.xaml" />
     <Page Include="Capture/CameraPanel.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/camerapanel.xaml" />
     <Page Include="Capture/FocusCalibrationWindow.xaml" Generator="MSBuild:Compile" SubType="Designer" LogicalName="capture/focuscalibrationwindow.xaml" />
