@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -160,45 +160,6 @@ internal class WsDrawCanvasHost : HwndHost
 	private static extern int wsd_render_offscreen(IntPtr canvas, int w, int h, float[] view6, int flags, uint paperArgb,
 		float[]? paperQuad, float[]? imageQuad, IntPtr bgBgra, int bgW, int bgH,
 		IntPtr inkInst, int inkCount, IntPtr outBgra, int timeoutMs);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_set_pane_count(IntPtr canvas, int count);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_set_divider_color(IntPtr canvas, uint argb);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_pane_set_rect(IntPtr canvas, int index, int x, int y, int w, int h);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_pane_set_view(IntPtr canvas, int index, float[] m6);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern int wsd_pane_get_view(IntPtr canvas, int index, float[] out6);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_pane_set_backdrop(IntPtr canvas, int index, uint argb);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_pane_set_scene(IntPtr canvas, int index, float[]? paperQuad, uint paperArgb, float[]? imageQuad, int flags);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern int wsd_pane_set_background(IntPtr canvas, int index, IntPtr bgra, int w, int h);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern int wsd_pane_set_ink(IntPtr canvas, int index, IntPtr instances, int count);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern int wsd_pane_append_ink(IntPtr canvas, int index, IntPtr instances, int count);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_pane_clear_ink(IntPtr canvas, int index);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern int wsd_pane_ink_count(IntPtr canvas, int index);
-
-	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
-	private static extern void wsd_pane_set_live_style(IntPtr canvas, int index, float r, float g, float b, float a, float radiusPage);
 
 	private IntPtr _canvas;
 
@@ -558,146 +519,6 @@ internal class WsDrawCanvasHost : HwndHost
 		}
 	}
 
-	// ---------------------------------------------------------------- 多窗格（对比模式）
-	public void SetPaneCount(int count)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_set_pane_count(_canvas, count);
-		}
-	}
-
-	public void SetDividerColor(uint argb)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_set_divider_color(_canvas, argb);
-		}
-	}
-
-	public void SetPaneRect(int index, int x, int y, int w, int h)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_pane_set_rect(_canvas, index, x, y, w, h);
-		}
-	}
-
-	public void SetPaneView(int index, float[] m6)
-	{
-		if (_canvas != IntPtr.Zero && m6 != null && m6.Length >= 6)
-		{
-			wsd_pane_set_view(_canvas, index, m6);
-		}
-	}
-
-	public float[] GetPaneView(int index)
-	{
-		float[] output = new float[6] { 1f, 0f, 0f, 1f, 0f, 0f };
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_pane_get_view(_canvas, index, output);
-		}
-		return output;
-	}
-
-	public void SetPaneBackdrop(int index, uint argb)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_pane_set_backdrop(_canvas, index, argb);
-		}
-	}
-
-	public void SetPaneScene(int index, float[]? paperQuad, uint paperArgb, float[]? imageQuad, int flags)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_pane_set_scene(_canvas, index, paperQuad, paperArgb, imageQuad, flags);
-		}
-	}
-
-	public bool SetPaneBackground(int index, byte[] bgra, int width, int height)
-	{
-		if (_canvas == IntPtr.Zero || bgra == null || bgra.Length < width * height * 4)
-		{
-			return false;
-		}
-		GCHandle pin = GCHandle.Alloc(bgra, GCHandleType.Pinned);
-		try
-		{
-			return wsd_pane_set_background(_canvas, index, pin.AddrOfPinnedObject(), width, height) == 1;
-		}
-		finally
-		{
-			pin.Free();
-		}
-	}
-
-	public bool SetPaneInk(int index, float[] instances, int floatCount)
-	{
-		if (_canvas == IntPtr.Zero)
-		{
-			return false;
-		}
-		if (floatCount <= 0)
-		{
-			wsd_pane_clear_ink(_canvas, index);
-			return true;
-		}
-		GCHandle pin = GCHandle.Alloc(instances, GCHandleType.Pinned);
-		try
-		{
-			return wsd_pane_set_ink(_canvas, index, pin.AddrOfPinnedObject(), floatCount / WsDrawInkBridge.FloatsPerInstance) == 1;
-		}
-		finally
-		{
-			pin.Free();
-		}
-	}
-
-	public bool AppendPaneInk(int index, float[] instances, int floatCount)
-	{
-		if (_canvas == IntPtr.Zero)
-		{
-			return false;
-		}
-		if (floatCount <= 0)
-		{
-			return true;
-		}
-		GCHandle pin = GCHandle.Alloc(instances, GCHandleType.Pinned);
-		try
-		{
-			return wsd_pane_append_ink(_canvas, index, pin.AddrOfPinnedObject(), floatCount / WsDrawInkBridge.FloatsPerInstance) == 1;
-		}
-		finally
-		{
-			pin.Free();
-		}
-	}
-
-	public void ClearPaneInk(int index)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_pane_clear_ink(_canvas, index);
-		}
-	}
-
-	public int PaneInkCount(int index)
-	{
-		return _canvas == IntPtr.Zero ? 0 : wsd_pane_ink_count(_canvas, index);
-	}
-
-	public void SetPaneLiveStyle(int index, float r, float g, float b, float a, float radiusPage)
-	{
-		if (_canvas != IntPtr.Zero)
-		{
-			wsd_pane_set_live_style(_canvas, index, r, g, b, a, radiusPage);
-		}
-	}
-
 	/// <summary>取走原生输入队列里的所有事件，追加到 output，返回取到的事件数。</summary>
 	public int PollInput(List<WsDrawInputEvent> output)
 	{
@@ -777,7 +598,7 @@ internal class WsDrawCanvasHost : HwndHost
 		}
 	}
 
-	/// <summary>托管驱动的实时层（软笔变半径）：用胶囊实例整体替换实时层，pane>=0 指定对比窗格。</summary>
+	/// <summary>托管驱动的实时层（软笔变半径）：用胶囊实例整体替换实时层，pane 为窗格索引。</summary>
 	public void SetLiveInstances(int pane, float[] data, int floatCount)
 	{
 		if (_canvas != IntPtr.Zero)

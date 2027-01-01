@@ -270,11 +270,6 @@
         <TextBlock Text="拍摄或导入后显示" Foreground="{DynamicResource TextSecondary}" FontSize="10" Margin="0,6,0,0" TextAlignment="Center" />
       </StackPanel>
     </Grid>
-    <Popup Name="SwipePreview" Placement="Right" HorizontalOffset="8" AllowsTransparency="True" IsHitTestVisible="False">
-      <Border Background="{DynamicResource PhotoBackground}" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="1" CornerRadius="6" Padding="3" IsHitTestVisible="False" UseLayoutRounding="True">
-        <Image Name="SwipePreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-      </Border>
-    </Popup>
     <Border Name="AlbumFooter" Grid.Row="2" Margin="6,4,6,6" BorderBrush="{DynamicResource SurfaceBorder}" BorderThickness="0,1,0,0" Padding="0,5,0,0">
       <StackPanel>
         <Grid Height="50" Visibility="{Binding IsMulti, Converter={StaticResource VisibleIf}}">

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.CodeDom.Compiler;
 using System.Collections;
 using System.ComponentModel;
@@ -38,7 +38,6 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 
 	private int _swipeDirection;
 
-	private CancellationTokenSource? _previewRequest;
 
 	private Button? _actionsCard;
 
@@ -56,9 +55,7 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 
 	private ConfirmationKind _photoConfirmation;
 
-	private bool _dragOutside;
 
-	public event Action<PageDocument>? PhotoDraggedOut;
 
 	public static readonly DependencyProperty IsRightSideProperty = DependencyProperty.Register("IsRightSide", typeof(bool), typeof(AlbumView), new PropertyMetadata((object)false));
 
@@ -281,7 +278,6 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 	private bool BeginSwipe(object source, Point point)
 	{
 		CancelSwipe();
-		_dragOutside = false;
 		Button val = FindPhotoCard(source);
 		if (_actionsCard != null && !UiTree.Contains((DependencyObject)(Grid)((FrameworkElement)_actionsCard).Parent, (DependencyObject?)((source is DependencyObject) ? source : null)) && !UiTree.Contains((DependencyObject)(object)_actionRail, (DependencyObject?)((source is DependencyObject) ? source : null)))
 		{
@@ -321,9 +317,10 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 			_swipeDirection = Math.Sign(val.X) * InwardDirection;
 			if (_swipeDirection > 0)
 			{
-				ShowSwipePreview(_swipeCard, _swipePage);
+				CancelSwipe();
+				return false;
 			}
-			else if (!Session.IsMulti && !_actionsOpen)
+			if (!Session.IsMulti && !_actionsOpen)
 			{
 				PrepareActions(_swipeCard);
 			}
@@ -336,15 +333,6 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 				actionSlide.X = (double)(-InwardDirection) * Math.Clamp((0.0 - val.X) * (double)InwardDirection, 0.0, ((FrameworkElement)_actionRail).Width);
 			}
 		}
-		else if (_swipeDirection > 0)
-		{
-			// 向画布方向拖出相册边界，松手后触发对比。
-			double outside = IsRightSide ? (0.0 - 14.0 - point.X) : (point.X - (ActualWidth + 14.0));
-			if (outside > 0.0)
-			{
-				_dragOutside = true;
-			}
-		}
 		return true;
 	}
 
@@ -353,15 +341,9 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 		int swipeDirection = _swipeDirection;
 		Button swipeCard = _swipeCard;
 		PageDocument swipePage = _swipePage;
-		bool dragOutside = _dragOutside;
 		TranslateTransform? actionSlide = _actionSlide;
 		double num = Math.Abs((actionSlide != null) ? actionSlide.X : 0.0);
 		EndSwipeInput();
-		if (swipeDirection > 0 && dragOutside && swipePage != null)
-		{
-			PhotoDraggedOut?.Invoke(swipePage);
-			return true;
-		}
 		if (swipeDirection < 0 && swipeCard != null && swipePage != null && ((FrameworkElement)swipeCard).DataContext == swipePage)
 		{
 			if (Session.IsMulti)
@@ -407,89 +389,8 @@ public partial class AlbumView : UserControl, IComponentConnector, IStyleConnect
 		{
 			ReleaseMouseCapture();
 		}
-		_dragOutside = false;
-		_previewRequest?.Cancel();
-		SwipePreview.IsOpen = false;
-		SwipePreview.PlacementTarget = null;
-		SwipePreviewImage.Source = null;
 	}
 
-	private async void ShowSwipePreview(Button card, PageDocument page)
-	{
-		DismissPhotoActions();
-		SwipePreview.Placement = (PlacementMode)(IsRightSide ? 9 : 4);
-		SwipePreview.HorizontalOffset = InwardDirection * 8;
-		SetSwipePreviewImage(page.Thumbnail);
-		SwipePreview.PlacementTarget = (UIElement)(object)card;
-		SwipePreview.IsOpen = true;
-		string text = page.ProcessedPath ?? page.SourcePath;
-		if (text == null)
-		{
-			return;
-		}
-		using CancellationTokenSource request = new CancellationTokenSource();
-		_previewRequest = request;
-		try
-		{
-			BitmapSource swipePreviewImage = await AlbumImageCache.LoadAsync(text, 960, request.Token);
-			if (!request.IsCancellationRequested)
-			{
-				SetSwipePreviewImage((ImageSource)(object)swipePreviewImage);
-			}
-		}
-		catch (OperationCanceledException)
-		{
-		}
-		catch (Exception error) when (AlbumImageCache.IsImageError(error))
-		{
-		}
-		finally
-		{
-			if (_previewRequest == request)
-			{
-				_previewRequest = null;
-			}
-		}
-	}
-
-	private void SetSwipePreviewImage(ImageSource image)
-	{
-		BitmapSource val = (BitmapSource)(object)((image is BitmapSource) ? image : null);
-		double num;
-		double num2;
-		if (val == null)
-		{
-			double width = image.Width;
-			double height = image.Height;
-			num = height;
-			num2 = width;
-		}
-		else
-		{
-			double num3 = val.PixelWidth;
-			double height = val.PixelHeight;
-			num = height;
-			num2 = num3;
-		}
-		if (num2 > 0.0 && num > 0.0)
-		{
-			double num4 = 720.0;
-			double num5 = 650.0;
-			Window window = Window.GetWindow((DependencyObject)(object)this);
-			if (window != null)
-			{
-				Point val2 = ((UIElement)window).TranslatePoint(default(Point), (UIElement)(object)this);
-				Point val3 = ((UIElement)window).TranslatePoint(new Point(((FrameworkElement)window).ActualWidth, ((FrameworkElement)window).ActualHeight), (UIElement)(object)this);
-				double num6 = (IsRightSide ? (0.0 - val2.X) : (val3.X - ActualWidth));
-				num4 = Math.Max(1.0, Math.Min(num4, num6 - 24.0));
-				num5 = Math.Max(1.0, Math.Min(num5, val3.Y - val2.Y - 28.0));
-			}
-			double num7 = Math.Min(num4 / num2, num5 / num);
-			((FrameworkElement)SwipePreviewImage).Width = num2 * num7;
-			((FrameworkElement)SwipePreviewImage).Height = num * num7;
-			SwipePreviewImage.Source = image;
-		}
-	}
 
 	private void MoreClick(object sender, RoutedEventArgs e)
 	{

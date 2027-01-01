@@ -293,7 +293,7 @@
             <TextBlock Text="望舒展台" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,14,0,0" />
             <Button x:Name="VersionCapsule" Style="{StaticResource WelcomeCapsuleButton}" HorizontalAlignment="Center" Margin="0,10,0,0" Click="OpenAboutFromWelcome" AutomationProperties.Name="当前版本，点击查看关于">
               <StackPanel Orientation="Horizontal">
-                <TextBlock x:Name="WelcomeVersionText" Text="版本 v0.1.8-dev" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                <TextBlock x:Name="WelcomeVersionText" Text="版本 v0.1.8" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
                 <c:LineIcon Kind="Next" Width="13" Height="13" Foreground="{DynamicResource AccentVioletText}" Margin="6,0,0,0" VerticalAlignment="Center" />
               </StackPanel>
             </Button>
@@ -462,7 +462,7 @@
                 </Border>
                 <TextBlock Text="望舒展台" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,0" />
                 <Border Background="{DynamicResource SelectionBackground}" CornerRadius="11" Padding="11,3" HorizontalAlignment="Center" Margin="0,8,0,0">
-                  <TextBlock Name="AboutVersion" Text="版本 v0.1.8-dev" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                  <TextBlock Name="AboutVersion" Text="版本 v0.1.8" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
                 </Border>
                 <TextBlock Text="实况采集 · 拍照讲解 · 触控批注" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,10,0,0" />
                 <TextBlock Text="课堂里的每一页，都清楚从容。" HorizontalAlignment="Center" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Opacity="0.88" Margin="0,4,0,0" />
@@ -483,7 +483,7 @@
                 <DockPanel>
                   <Button x:Name="CheckUpdateButton" Content="检查更新" c:ButtonGlyph.Icon="Import" Style="{StaticResource SmallButton}" Background="{DynamicResource SelectionBackground}" Foreground="{DynamicResource AccentVioletText}" FontWeight="SemiBold" MinHeight="44" MinWidth="118" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Click="CheckUpdate" AutomationProperties.Name="检查更新" />
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="UpdateStatus" Text="当前版本 v0.1.8-dev" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" />
+                    <TextBlock x:Name="UpdateStatus" Text="当前版本 v0.1.8" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" />
                     <TextBlock x:Name="UpdateDetail" Text="点击右侧按钮检查是否有新版本。" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,4,0,0" LineHeight="16" />
                   </StackPanel>
                 </DockPanel>
