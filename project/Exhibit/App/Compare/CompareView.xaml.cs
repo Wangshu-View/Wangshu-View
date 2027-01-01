@@ -290,7 +290,15 @@ public partial class CompareView : UserControl
 			}
 			pane.Canvas.Fit();
 			AnnotationStore store = Store ?? new AnnotationStore();
-			AnnotationDocument ink = await store.OpenAsync(document.ScanRoot, document.SourcePath == null ? null : document.DisplayPath, page);
+			// 批注跟着照片走：原图与处理图尺寸一致时共享同一份批注文档；尺寸不同（裁剪/校正）退回按显示版本分开
+			string inkSource = document.SourcePath;
+			if (processed && document.ProcessedPage != null && document.Page != null &&
+				(document.ProcessedPage.Width != document.Page.Width || document.ProcessedPage.Height != document.Page.Height ||
+				 document.ProcessedPage.PixelWidth != document.Page.PixelWidth || document.ProcessedPage.PixelHeight != document.Page.PixelHeight))
+			{
+				inkSource = document.SourcePath == null ? null : document.DisplayPath;
+			}
+			AnnotationDocument ink = await store.OpenAsync(document.ScanRoot, inkSource, page);
 			if (!_panes.Contains(pane))
 			{
 				return;

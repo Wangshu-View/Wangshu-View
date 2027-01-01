@@ -1839,9 +1839,18 @@ public partial class MainWindow : Window, IComponentConnector
 		bool processed = document.ShowProcessed;
 		CanvasPage page = (processed ? (document.ProcessedPage ?? document.Page) : document.Page);
 		string path = ((document.SourcePath == null) ? null : document.DisplayPath);
+		// 批注跟着照片走：原图与处理图共享同一份批注文档（增强不改变像素尺寸时坐标一一对应）。
+		// 页面尺寸不同（裁剪/校正类处理）时坐标无法对应，退回按显示版本分开存储。
+		string inkSource = document.SourcePath ?? path;
+		if (processed && document.ProcessedPage != null && document.Page != null &&
+			(document.ProcessedPage.Width != document.Page.Width || document.ProcessedPage.Height != document.Page.Height ||
+			 document.ProcessedPage.PixelWidth != document.Page.PixelWidth || document.ProcessedPage.PixelHeight != document.Page.PixelHeight))
+		{
+			inkSource = path;
+		}
 		try
 		{
-			AnnotationDocument annotationDocument = await _annotationStore.OpenAsync(document.ScanRoot, path, page);
+			AnnotationDocument annotationDocument = await _annotationStore.OpenAsync(document.ScanRoot, inkSource, page);
 			if (request == _annotationRequest && !_closingCamera && _photoMode && _activePage == document && document.ShowProcessed == processed && document.DisplayPath == path)
 			{
 				Surface.SetAnnotationDocument(annotationDocument);

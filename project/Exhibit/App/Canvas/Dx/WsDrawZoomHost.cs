@@ -356,6 +356,29 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		{
 			throw new InvalidOperationException("设备丢失");
 		}
+		// 文档可能被外部换绑（实况→拍照、原图↔处理图切换）：宿主必须跟到当前文档，
+		// 否则新笔画会提交进旧文档（清空/撤销/橡皮管不着），原生墨迹也与当前文档脱节。
+		if (!ReferenceEquals(_doc, c.AnnotationDocument))
+		{
+			if (_docStrokes != null)
+			{
+				_docStrokes.StrokesChanged -= OnStrokesChanged;
+				_docStrokes = null;
+			}
+			if (_eraseDoc != null)
+			{
+				CancelErase();
+			}
+			_builder?.Dispose();
+			_builder = null;
+			_doc = c.AnnotationDocument;
+			_docStrokes = _doc?.Strokes;
+			if (_docStrokes != null)
+			{
+				_docStrokes.StrokesChanged += OnStrokesChanged;
+			}
+			RebuildInkFull();
+		}
 		SyncView(c);
 		SyncScene(c);
 		CheckSceneWatchdog(c);
@@ -1104,7 +1127,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			{
 				b.Complete(_lastEventTime);
 				CachedInkStroke stroke = b.Finish();
-				AnnotationDocument? doc = _doc ?? c.AnnotationDocument;
+				// 永远提交进画布当前文档：_doc 只是接管时刻的快照，换绑后用它会把笔画写进旧文档
+				AnnotationDocument? doc = c.AnnotationDocument;
 				if (doc != null)
 				{
 					Commits++;
