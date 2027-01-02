@@ -2,6 +2,9 @@
 // 原生输入：每事件 12 个 float 的环形队列容量（事件数）
 static const int kInStride = 12;
 static const int kInCap = 8192;
+// 墨迹实例步长：14 float = A(x,y) B(x,y) r0 r1 RGBA + 起点切分法线(x,y) 终点切分法线(x,y)
+// （法线为页面空间单位向量；零向量表示该端为笔画端点/圆点，不做半平面切分）
+static const int kInkFloats = 14;
 
 struct WsdPtrState {
 	unsigned id = 0;
@@ -32,6 +35,8 @@ struct WsdPane {
 	bool liveStyleSet = false;
 	float liveColor[4] = { 0.10f, 0.12f, 0.16f, 1.0f };
 	float liveRadius = 3.0f;
+	float viewMinScale = 0.02f;
+	float viewMaxScale = 8.0f;
 };
 
 struct WsdCanvas {
@@ -67,10 +72,13 @@ struct WsdCanvas {
 	float scenePaper[24] = {};
 	float sceneImage[24] = {};
 	float view[6] = { 1.f, 0.f, 0.f, 1.f, 0.f, 0.f };
+	// 原生手势/滚轮缩放统一上下限（客户区像素/页面像素，由托管按 Viewport 极限 × DPI 同步）
+	float viewMinScale = 0.02f;
+	float viewMaxScale = 8.0f;
 	uint32_t clearArgb = 0xFF1B2030u;
 	bool viewDirty = true;
 
-	// 已提交墨迹：每实例 10 个 float = A(x,y) B(x,y) R(r0,r1) RGBA(未预乘)
+	// 已提交墨迹：每实例 kInkFloats(14) 个 float = A(x,y) B(x,y) R(r0,r1) RGBA(未预乘) + 起止切分法线(x,y)
 	std::vector<float> ink;
 	unsigned long long inkVersion = 0;
 	unsigned long long uploadedVer = 0; // 渲染线程已上传到的版本（mtx 保护）
@@ -120,6 +128,9 @@ struct WsdCanvas {
 	int livePtrId = -1;           // 当前实时笔迹的指针 id（UI 线程）
 	int liveKind = 0;             // 当前实时笔迹的指针类型（1 触摸 2 笔 0 鼠标，UI 线程）
 	float liveLastPageX = 0, liveLastPageY = 0;
+	// 原生实时层单笔段链：是否已有首段、上一段方向（单位向量），用于计算角平分线切分法线
+	bool liveHasSeg = false;
+	float liveDirX = 0, liveDirY = 0;
 	double livePendingArrMs = 0;    // 最早未成帧实时输入的到达时刻（liveMtx 保护）
 	double livePendingSampleMs = 0; // 对应事件采样时刻
 	std::atomic<double> liveLatLast{ 0 }, liveLatMax{ 0 };
@@ -227,7 +238,7 @@ static void WsdBoxInstances(float* box, const float* p, int first, int count) {
 	WsdBoxReset(box);
 	if (!p || count <= 0) return;
 	for (int i = first; i < first + count; ++i) {
-		const float* v = p + (size_t)i * 10;
+		const float* v = p + (size_t)i * kInkFloats;
 		float r = v[4] > v[5] ? v[4] : v[5];
 		float x0 = v[0] < v[2] ? v[0] : v[2];
 		float x1 = v[0] > v[2] ? v[0] : v[2];
@@ -237,23 +248,28 @@ static void WsdBoxInstances(float* box, const float* p, int first, int count) {
 		WsdBoxUnion(box, one);
 	}
 }
+// 累积一次实时层变更的脏区（调用方已算好被改实例的旧/新包围盒；调用方持 liveMtx）
+static void WsdLiveApplyDelta(WsdCanvas* c, int firstChanged, const float* oldBox, const float* newBox, bool incremental) {
+	firstChanged = firstChanged < 0 ? 0 : firstChanged;
+	if (!c->liveDeltaValid) {
+		WsdBoxReset(c->liveOldBox); WsdBoxReset(c->liveNewBox); c->liveDeltaValid = true;
+		c->liveChangedFloat = (size_t)firstChanged * kInkFloats;
+		c->liveIncremental = incremental;
+	} else {
+		size_t nf = (size_t)firstChanged * kInkFloats;
+		if (nf < c->liveChangedFloat) c->liveChangedFloat = nf;
+		c->liveIncremental = c->liveIncremental && incremental;
+	}
+	WsdBoxUnion(c->liveOldBox, oldBox);
+	WsdBoxUnion(c->liveNewBox, newBox);
+}
 // 记录一次实时层替换/追加的旧、新脏区；一帧内多次更新会并集合并。
 static void WsdLiveMark(WsdCanvas* c, int firstChanged, int oldCount, const float* oldData, int newCount, const float* newData, bool incremental) {
 	firstChanged = firstChanged < 0 ? 0 : firstChanged;
 	float oldBox[4], newBox[4];
 	WsdBoxInstances(oldBox, oldData, firstChanged, oldCount > firstChanged ? oldCount - firstChanged : 0);
 	WsdBoxInstances(newBox, newData, firstChanged, newCount > firstChanged ? newCount - firstChanged : 0);
-	if (!c->liveDeltaValid) {
-		WsdBoxReset(c->liveOldBox); WsdBoxReset(c->liveNewBox); c->liveDeltaValid = true;
-		c->liveChangedFloat = (size_t)firstChanged * 10;
-		c->liveIncremental = incremental;
-	} else {
-		size_t nf = (size_t)firstChanged * 10;
-		if (nf < c->liveChangedFloat) c->liveChangedFloat = nf;
-		c->liveIncremental = c->liveIncremental && incremental;
-	}
-	WsdBoxUnion(c->liveOldBox, oldBox);
-	WsdBoxUnion(c->liveNewBox, newBox);
+	WsdLiveApplyDelta(c, firstChanged, oldBox, newBox, incremental);
 }
 
 // 对外句柄统一用子窗口 HWND；WsdCanvas* 挂在 GWLP_USERDATA。

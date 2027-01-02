@@ -83,8 +83,8 @@ static void ApplyPaneGesture(WsdPane& p, float c0x, float c0y, float k, float pa
 	float sOld = std::sqrt(o[0] * o[0] + o[2] * o[2]);
 	if (sOld < 1e-6f) return;
 	float sNew = sOld * k;
-	if (sNew < 0.05f) k = 0.05f / sOld;
-	else if (sNew > 50.0f) k = 50.0f / sOld;
+	if (sNew < p.viewMinScale) k = p.viewMinScale / sOld;
+	else if (sNew > p.viewMaxScale) k = p.viewMaxScale / sOld;
 	o[0] = k * o[0];
 	o[1] = k * o[1];
 	o[2] = k * o[2];
@@ -93,13 +93,66 @@ static void ApplyPaneGesture(WsdPane& p, float c0x, float c0y, float k, float pa
 	o[5] = k * (o[5] - c0y) + c0y + panY;
 }
 
+// 实时层单笔段链（调用方持 liveMtx）：与托管 WsDrawInkBridge 同一规则维护起止切分法线（角平分线），
+// 新段到来时回写上一段终点法线并追加新段，增量脏区从上一段起（上一段几何包围盒不变）。
 static void PushLiveInstance(WsdCanvas* c, float ax, float ay, float bx, float by, const float* col, float rad) {
-	int oldCount = (int)(c->live.size() / 10);
+	int oldCount = (int)(c->live.size() / kInkFloats);
+	float dx = bx - ax, dy = by - ay;
+	float dlen = std::sqrt(dx * dx + dy * dy);
+	float nx = dlen > 1e-6f ? dx / dlen : 0.f;
+	float ny = dlen > 1e-6f ? dy / dlen : 0.f;
+	if (oldCount == 1 && !c->liveHasSeg) {
+		// 起笔圆点改写为首段（起笔端不裁剪，终点暂不裁剪，下一段到来时回写）
+		float oldInst[kInkFloats];
+		std::memcpy(oldInst, c->live.data(), sizeof(oldInst));
+		float* v = c->live.data();
+		v[0] = ax; v[1] = ay; v[2] = bx; v[3] = by;
+		v[4] = rad; v[5] = rad;
+		v[6] = col[0]; v[7] = col[1]; v[8] = col[2]; v[9] = col[3];
+		v[10] = 0.f; v[11] = 0.f; v[12] = 0.f; v[13] = 0.f;
+		c->liveHasSeg = true;
+		c->liveDirX = nx; c->liveDirY = ny;
+		float oldBox[4], newBox[4];
+		WsdBoxInstances(oldBox, oldInst, 0, 1);
+		WsdBoxInstances(newBox, c->live.data(), 0, 1);
+		WsdLiveApplyDelta(c, 0, oldBox, newBox, true);
+		c->liveVersion++;
+		return;
+	}
+	float mx = 0.f, my = 0.f;
+	if (c->liveHasSeg) {
+		// 上一段终点法线 = 角平分线(上一段方向, 本段方向)；转角 <= 90°(和向量长 >= sqrt2) 才切分，
+		// 更急的转角若用半平面切会挖掉仅属于一段的外侧（白洞），改为零法线不裁剪；零长度新段同样不切。
+		float sx = c->liveDirX + nx, sy = c->liveDirY + ny;
+		float sl = std::sqrt(sx * sx + sy * sy);
+		if (dlen > 1e-6f && sl >= 1.4142f) { mx = sx / sl; my = sy / sl; }
+	}
+	float oldLast[kInkFloats];
+	if (oldCount >= 1) {
+		std::memcpy(oldLast, c->live.data() + (size_t)(oldCount - 1) * kInkFloats, sizeof(oldLast));
+		if (c->liveHasSeg) {
+			float* prev = c->live.data() + (size_t)(oldCount - 1) * kInkFloats;
+			prev[12] = mx; prev[13] = my;
+		}
+	}
 	c->live.push_back(ax); c->live.push_back(ay);
 	c->live.push_back(bx); c->live.push_back(by);
 	c->live.push_back(rad); c->live.push_back(rad);
 	c->live.push_back(col[0]); c->live.push_back(col[1]); c->live.push_back(col[2]); c->live.push_back(col[3]);
-	WsdLiveMark(c, oldCount, oldCount, c->live.data(), oldCount + 1, c->live.data(), true);
+	c->live.push_back(c->liveHasSeg ? mx : 0.f); c->live.push_back(c->liveHasSeg ? my : 0.f);
+	c->live.push_back(0.f); c->live.push_back(0.f);
+	c->liveHasSeg = true;
+	c->liveDirX = nx; c->liveDirY = ny;
+	if (oldCount >= 1) {
+		float oldBox[4], newBox[4], nb[4];
+		WsdBoxInstances(oldBox, oldLast, 0, 1);
+		WsdBoxInstances(newBox, c->live.data() + (size_t)(oldCount - 1) * kInkFloats, 0, 1);
+		WsdBoxInstances(nb, c->live.data() + (size_t)oldCount * kInkFloats, 0, 1);
+		WsdBoxUnion(newBox, nb);
+		WsdLiveApplyDelta(c, oldCount - 1, oldBox, newBox, true);
+	} else {
+		WsdLiveMark(c, 0, 0, c->live.data(), 1, c->live.data(), true);
+	}
 	c->liveVersion++;
 }
 
@@ -110,7 +163,7 @@ static void LogLiveInput(WsdCanvas* c, int type, int kind, unsigned pid) {
 		c->trIn.push_back((float)type);
 		c->trIn.push_back((float)kind);
 		c->trIn.push_back((float)pid);
-		c->trIn.push_back((float)(c->live.size() / 10));
+		c->trIn.push_back((float)(c->live.size() / kInkFloats));
 		c->trIn.push_back((float)c->livePendingArrMs);
 		c->trIn.push_back((float)c->liveVersion);
 	}
@@ -167,9 +220,10 @@ static void LiveInputInner(WsdCanvas* c, int type, int kind, unsigned pid, int f
 		c->liveKind = kind;
 		c->liveLastPageX = px; c->liveLastPageY = py;
 		std::lock_guard<std::mutex> lk(c->liveMtx);
-		int oldCount = (int)(c->live.size() / 10);
+		int oldCount = (int)(c->live.size() / kInkFloats);
 		WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 		c->live.clear();
+		c->liveHasSeg = false;
 		PushLiveInstance(c, px, py, px, py, col, rad); // 单点圆点
 		if (c->livePendingArrMs == 0) { c->livePendingArrMs = arrival; c->livePendingSampleMs = eventMs; }
 	} else if (type == 1) {
@@ -225,9 +279,10 @@ static void CancelLiveForGesture(WsdCanvas* c) {
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
 		if (!c->live.empty()) {
-			int oldCount = (int)(c->live.size() / 10);
+			int oldCount = (int)(c->live.size() / kInkFloats);
 			WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 			c->live.clear();
+			c->liveHasSeg = false;
 			c->liveVersion++;
 			c->livePendingArrMs = 0;
 			c->livePendingSampleMs = 0;
@@ -247,8 +302,8 @@ static void ApplyViewGesture(WsdCanvas* c, float c0x, float c0y, float k, float 
 	float sOld = std::sqrt(o[0] * o[0] + o[2] * o[2]);
 	if (sOld < 1e-6f) return;
 	float sNew = sOld * k;
-	if (sNew < 0.05f) k = 0.05f / sOld;
-	else if (sNew > 50.0f) k = 50.0f / sOld;
+	if (sNew < c->viewMinScale) k = c->viewMinScale / sOld;
+	else if (sNew > c->viewMaxScale) k = c->viewMaxScale / sOld;
 	c->view[0] = k * o[0];
 	c->view[1] = k * o[1];
 	c->view[2] = k * o[2];

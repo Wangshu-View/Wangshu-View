@@ -149,6 +149,19 @@ __declspec(dllexport) void __stdcall wsd_set_view(void* handle, const float* m6)
 	WsdWake(c);
 }
 
+// 同步原生手势/滚轮缩放上下限（客户区物理像素/页面像素 = 托管 Viewport 极限 × DPI）：与托管边界一致，避免超界后回同步跳视口
+__declspec(dllexport) void __stdcall wsd_set_view_limits(void* handle, float minScale, float maxScale) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c || !(minScale > 0.f) || !(maxScale > minScale)) return;
+	std::lock_guard<std::mutex> lk(c->mtx);
+	c->viewMinScale = minScale;
+	c->viewMaxScale = maxScale;
+	for (int i = 0; i < kMaxPanes; i++) {
+		c->panes[i].viewMinScale = minScale;
+		c->panes[i].viewMaxScale = maxScale;
+	}
+}
+
 __declspec(dllexport) void __stdcall wsd_set_clear_color(void* handle, unsigned argb) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
@@ -158,13 +171,14 @@ __declspec(dllexport) void __stdcall wsd_set_clear_color(void* handle, unsigned 
 	WsdWake(c);
 }
 
-// 已提交墨迹：instances 为 count 个胶囊实例，每实例 10 float：Ax Ay Bx By r0 r1 R G B A（页面坐标，半径页面像素，颜色未预乘 0..1）
+// 已提交墨迹：instances 为 count 个胶囊实例，每实例 kInkFloats(14) float：
+// Ax Ay Bx By r0 r1 R G B A n0x n0y n1x n1y（页面坐标，半径页面像素，颜色未预乘 0..1，起止切分法线零=不裁剪）
 __declspec(dllexport) int __stdcall wsd_set_ink(void* handle, const float* instances, int count) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || count < 0) return 0;
 	if (count > 0 && !instances) return 0;
 	std::lock_guard<std::mutex> lk(c->mtx);
-	c->ink.assign(instances, instances + (size_t)count * 10);
+	c->ink.assign(instances, instances + (size_t)count * kInkFloats);
 	c->inkVersion++;
 	c->inkIncremental = false;
 	c->inkInstances = count;
@@ -173,7 +187,7 @@ __declspec(dllexport) int __stdcall wsd_set_ink(void* handle, const float* insta
 	// 维护笔迹偏移：旧路径整体视为一笔
 	c->inkStrokes.clear();
 	if (count > 0) {
-		c->inkStrokes.push_back({ 0, (unsigned long long)(count * 10) });
+		c->inkStrokes.push_back({ 0, (unsigned long long)(count * kInkFloats) });
 	}
 	WsdWake(c);
 	return 1;
@@ -189,14 +203,14 @@ __declspec(dllexport) int __stdcall wsd_append_ink(void* handle, const float* in
 	bool canTail = !c->ink.empty() && c->uploadedVer == c->inkVersion && !c->inkIncremental;
 	if (canTail) c->inkIncremental = true;
 	size_t prevSize = c->ink.size();
-	c->ink.insert(c->ink.end(), instances, instances + (size_t)count * 10);
+	c->ink.insert(c->ink.end(), instances, instances + (size_t)count * kInkFloats);
 	c->inkVersion++;
-	c->inkInstances = (int)(c->ink.size() / 10);
+	c->inkInstances = (int)(c->ink.size() / kInkFloats);
 	// 维护笔迹偏移：本次追加视为一笔（精细按笔请使用 wsd_ink_append_stroke）
 	if (!c->inkStrokes.empty()) {
-		c->inkStrokes.back().floatCount += (unsigned long long)(count * 10);
+		c->inkStrokes.back().floatCount += (unsigned long long)(count * kInkFloats);
 	} else {
-		c->inkStrokes.push_back({ (unsigned long long)prevSize, (unsigned long long)(count * 10) });
+		c->inkStrokes.push_back({ (unsigned long long)prevSize, (unsigned long long)(count * kInkFloats) });
 	}
 	WsdWake(c);
 	return 1;
@@ -214,7 +228,7 @@ __declspec(dllexport) void __stdcall wsd_clear_ink(void* handle) {
 	WsdWake(c);
 }
 
-// 设置全部笔迹并按笔拆分偏移：strokeFloatCounts[i] 为第 i 笔的 float 数（每笔实例数*10，必须是 10 的倍数）
+// 设置全部笔迹并按笔拆分偏移：strokeFloatCounts[i] 为第 i 笔的 float 数（每笔实例数*kInkFloats，必须是 kInkFloats 的倍数）
 __declspec(dllexport) void __stdcall wsd_ink_set_strokes(void* handle, const float* instances, int floatCount, const int* strokeFloatCounts, int strokeCount) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || floatCount < 0 || strokeCount < 0) return;
@@ -224,7 +238,7 @@ __declspec(dllexport) void __stdcall wsd_ink_set_strokes(void* handle, const flo
 	c->ink.assign(instances, instances + (size_t)floatCount);
 	c->inkVersion++;
 	c->inkIncremental = false;
-	c->inkInstances = (int)(floatCount / 10);
+	c->inkInstances = (int)(floatCount / kInkFloats);
 	// 整层替换：渲染线程的已上传字节数（r.uploadedFloats）不再可信，必须重置，
 	// 否则下一帧 tailOnly 判定会基于旧大小误走 NO_OVERWRITE 增量拷贝
 	c->uploadedVer = 0;
@@ -252,7 +266,7 @@ __declspec(dllexport) void __stdcall wsd_ink_append_stroke(void* handle, const f
 	c->inkStrokes.push_back({ (unsigned long long)c->ink.size(), (unsigned long long)floatCount });
 	c->ink.insert(c->ink.end(), instances, instances + (size_t)floatCount);
 	c->inkVersion++;
-	c->inkInstances = (int)(c->ink.size() / 10);
+	c->inkInstances = (int)(c->ink.size() / kInkFloats);
 	WsdWake(c);
 }
 
@@ -281,7 +295,7 @@ __declspec(dllexport) void __stdcall wsd_ink_remove_stroke(void* handle, int ind
 	c->inkStrokes.erase(c->inkStrokes.begin() + index);
 	c->inkVersion++;
 	c->inkIncremental = false; // 移除后下次追加做整层重传，保持一致
-	c->inkInstances = (int)(c->ink.size() / 10);
+	c->inkInstances = (int)(c->ink.size() / kInkFloats);
 	// 渲染线程的已上传字节数不再可信：移除后若 uploadedFloats 仍大于新 ink.size()，
 	// 下一帧 tailOnly 判定 inkTotal > r.uploadedFloats 会为真而误走 NO_OVERWRITE 增量，
 	// 拷贝偏移基于旧布局导致错位。重置 uploadedVer 强制整层重传。
@@ -418,9 +432,10 @@ __declspec(dllexport) void __stdcall wsd_set_live_enable(void* handle, int on) {
 	if (!on) {
 		{
 			std::lock_guard<std::mutex> lk(c->liveMtx);
-			int oldCount = (int)(c->live.size() / 10);
+			int oldCount = (int)(c->live.size() / kInkFloats);
 			WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 			c->live.clear();
+			c->liveHasSeg = false;
 			c->liveVersion++;
 			c->livePendingArrMs = 0;
 			c->livePendingSampleMs = 0;
@@ -454,17 +469,18 @@ __declspec(dllexport) void __stdcall wsd_set_live_style(void* handle, float r, f
 }
 
 // 托管驱动的实时层（软笔变半径）：用给定胶囊实例整体替换实时层，pane>=0 时指定多窗格所属窗格。
-// 实例布局与已提交层相同（10 float：Ax Ay Bx By r0 r1 RGBA，页面坐标、未预乘）。
+// 实例布局与已提交层相同（kInkFloats=14 float：Ax Ay Bx By r0 r1 RGBA + 起止切分法线，页面坐标、未预乘）。
 __declspec(dllexport) void __stdcall wsd_live_set_instances(void* handle, int pane, const float* instances, int count) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
 	if (count < 0) count = 0;
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
-		int oldCount = (int)(c->live.size() / 10);
+		int oldCount = (int)(c->live.size() / kInkFloats);
 		WsdLiveMark(c, 0, oldCount, c->live.data(), count, instances, false);
-		if (instances && count > 0) c->live.assign(instances, instances + (size_t)count * 10);
+		if (instances && count > 0) c->live.assign(instances, instances + (size_t)count * kInkFloats);
 		else c->live.clear();
+		c->liveHasSeg = false;
 		c->liveVersion++;
 	}
 	if (pane >= 0 && pane < kMaxPanes) {
@@ -482,16 +498,17 @@ __declspec(dllexport) void __stdcall wsd_live_update_instances(void* handle, int
 	double arrival = NowMs() - c->inT0;
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
-		int oldCount = (int)(c->live.size() / 10);
+		int oldCount = (int)(c->live.size() / kInkFloats);
 		if (firstChanged < 0) firstChanged = 0;
 		if (firstChanged > oldCount) firstChanged = oldCount;
 		if (firstChanged > totalCount) firstChanged = totalCount;
 		WsdLiveMark(c, firstChanged, oldCount, c->live.data(), totalCount, instances, true);
-		c->live.resize((size_t)totalCount * 10);
+		c->live.resize((size_t)totalCount * kInkFloats);
 		if (totalCount > firstChanged) {
-			std::memcpy(c->live.data() + (size_t)firstChanged * 10, instances + (size_t)firstChanged * 10,
-				(size_t)(totalCount - firstChanged) * 10 * sizeof(float));
+			std::memcpy(c->live.data() + (size_t)firstChanged * kInkFloats, instances + (size_t)firstChanged * kInkFloats,
+				(size_t)(totalCount - firstChanged) * kInkFloats * sizeof(float));
 		}
+		c->liveHasSeg = false;
 		c->liveVersion++;
 		if (c->livePendingArrMs == 0) {
 			c->livePendingArrMs = arrival;
@@ -519,9 +536,10 @@ __declspec(dllexport) void __stdcall wsd_live_clear(void* handle) {
 	if (!c) return;
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
-		int oldCount = (int)(c->live.size() / 10);
+		int oldCount = (int)(c->live.size() / kInkFloats);
 		WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 		c->live.clear();
+		c->liveHasSeg = false;
 		c->liveVersion++;
 		c->livePendingArrMs = 0;
 		c->livePendingSampleMs = 0;
@@ -550,7 +568,7 @@ __declspec(dllexport) int __stdcall wsd_live_stats(void* handle, double* out, in
 	}
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
-		out[2] = (double)(c->live.size() / 10);
+		out[2] = (double)(c->live.size() / kInkFloats);
 		out[3] = (double)c->liveVersion;
 	}
 	return 1;
@@ -767,7 +785,7 @@ __declspec(dllexport) int __stdcall wsd_pane_set_ink(void* handle, int index, co
 		std::lock_guard<std::mutex> lk(c->mtx);
 		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
 		WsdPane& p = c->panes[index];
-		p.ink.assign(instances, instances + (size_t)count * 10);
+		p.ink.assign(instances, instances + (size_t)count * kInkFloats);
 		p.inkVersion++;
 		p.inkIncremental = false;
 	}
@@ -786,7 +804,7 @@ __declspec(dllexport) int __stdcall wsd_pane_append_ink(void* handle, int index,
 		WsdPane& p = c->panes[index];
 		bool canTail = !p.ink.empty() && p.uploadedVer == p.inkVersion && !p.inkIncremental;
 		if (canTail) p.inkIncremental = true;
-		p.ink.insert(p.ink.end(), instances, instances + (size_t)count * 10);
+		p.ink.insert(p.ink.end(), instances, instances + (size_t)count * kInkFloats);
 		p.inkVersion++;
 	}
 	WsdWake(c);
@@ -812,7 +830,7 @@ __declspec(dllexport) int __stdcall wsd_pane_ink_count(void* handle, int index) 
 	if (!c) return 0;
 	std::lock_guard<std::mutex> lk(c->mtx);
 	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
-	return (int)(c->panes[index].ink.size() / 10);
+	return (int)(c->panes[index].ink.size() / kInkFloats);
 }
 
 __declspec(dllexport) void __stdcall wsd_pane_set_live_style(void* handle, int index, float r, float g, float b, float a, float radiusPage) {
@@ -937,7 +955,7 @@ __declspec(dllexport) int __stdcall wsd_render_offscreen(void* handle, int w, in
 		}
 		c->offInkCount = inkCount;
 		if (inkInst && inkCount > 0) {
-			c->offInk.assign(inkInst, inkInst + (size_t)inkCount * 10);
+			c->offInk.assign(inkInst, inkInst + (size_t)inkCount * kInkFloats);
 		} else {
 			c->offInk.clear();
 			c->offInkCount = 0;

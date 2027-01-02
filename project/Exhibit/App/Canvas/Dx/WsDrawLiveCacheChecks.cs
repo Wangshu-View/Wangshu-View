@@ -49,7 +49,7 @@ internal static class WsDrawLiveCacheChecks
 	{
 		for (int k = 0; k < instances; k++)
 		{
-			int o = k * 10;
+			int o = k * WsDrawInkBridge.FloatsPerInstance;
 			if (Near(buf[o], a.Position.X) && Near(buf[o + 1], a.Position.Y) && Near(buf[o + 2], b.Position.X) && Near(buf[o + 3], b.Position.Y))
 			{
 				return true;
@@ -84,7 +84,7 @@ internal static class WsDrawLiveCacheChecks
 				int stable = builder.RenderedStableCount;
 				if (prevTotal > 0)
 				{
-					prev = new float[prevTotal * 10];
+					prev = new float[prevTotal * WsDrawInkBridge.FloatsPerInstance];
 					Array.Copy(cache.Floats, prev, prev.Length);
 				}
 				int total = cache.Update(nodes, stable, color, out int firstChanged);
@@ -119,7 +119,7 @@ internal static class WsDrawLiveCacheChecks
 				{
 					// 原生只覆盖 [firstChanged, total)，此前的前缀必须原样保留
 					int limit = Math.Min(firstChanged, Math.Min(prevTotal, total));
-					for (int k = 0; k < limit * 10; k++)
+					for (int k = 0; k < limit * WsDrawInkBridge.FloatsPerInstance; k++)
 					{
 						if (buf[k] != prev[k])
 						{

@@ -57,6 +57,8 @@ static const char* kQuadPs =
 	"}\n";
 
 // 预乘 alpha 的胶囊 SDF 墨迹管线（D3 接入实例缓冲）
+// 实例 14 float：A(x,y) B(x,y) r0 r1 RGBA + 起点切分法线(x,y) 终点切分法线(x,y)（页面空间，零=不裁剪）。
+// 相邻段在公共端点按角平分线互补切分：像素只被一段覆盖，消除节点处圆帽叠色/半透明双覆盖小点。
 static const char* kInkVs =
 	"cbuffer U : register(b0) {\n"
 	"  float4 row0;\n"
@@ -69,11 +71,17 @@ static const char* kInkVs =
 	"  float2 A : TEXCOORD0;\n"
 	"  float2 B : TEXCOORD1;\n"
 	"  float2 RR : TEXCOORD2;\n"
-	"  float2 dev : TEXCOORD3;\n"
 	"  float4 col : COLOR0;\n"
+	"  float4 nn : TEXCOORD4;\n"
 	"};\n"
+	"float4 ToDevNormal(float4 n) {\n"
+	"  // 页面空间法线(余向量) -> 设备空间：(L^-1)^T n，取行列式符号无关，再归一化\n"
+	"  float2 s = float2(row1.y * n.x - row1.x * n.y, -row0.y * n.x + row0.x * n.y);\n"
+	"  float l = length(s);\n"
+	"  return l > 1e-6 ? float4(s / l, 0.0, 0.0) : float4(0.0, 0.0, 0.0, 0.0);\n"
+	"}\n"
 	"VSOut main(float2 corner : POSITION, float2 a : TEXCOORD0, float2 b : TEXCOORD1,\n"
-	"           float2 rr : TEXCOORD2, float4 col : TEXCOORD3) {\n"
+	"           float2 rr : TEXCOORD2, float4 col : TEXCOORD3, float4 n : TEXCOORD4) {\n"
 	"  VSOut o;\n"
 	"  float2 aPx = float2(a.x * row0.x + a.y * row0.y + row0.z, a.x * row1.x + a.y * row1.y + row1.z);\n"
 	"  float2 bPx = float2(b.x * row0.x + b.y * row0.y + row0.z, b.x * row1.x + b.y * row1.y + row1.z);\n"
@@ -88,7 +96,9 @@ static const char* kInkVs =
 	"  float2 end = lerp(aPx, bPx, t); float rad = lerp(r0, r1, t);\n"
 	"  float2 dev = end + dir * corner.x * rad + nrm * corner.y * rad + (dir * corner.x + nrm * corner.y) * 1.5;\n"
 	"  o.pos = float4(dev.x * screen.x * 2.0 - 1.0, 1.0 - dev.y * screen.y * 2.0, 0.0, 1.0);\n"
-	"  o.A = aPx; o.B = bPx; o.RR = float2(r0, r1); o.dev = dev; o.col = col;\n"
+	"  o.A = aPx; o.B = bPx; o.RR = float2(r0, r1); o.col = col;\n"
+	"  float4 n0 = ToDevNormal(n); float4 n1 = ToDevNormal(float4(n.z, n.w, 0.0, 0.0));\n"
+	"  o.nn = float4(n0.xy, n1.xy);\n"
 	"  return o;\n"
 	"}\n";
 static const char* kInkPs =
@@ -97,20 +107,44 @@ static const char* kInkPs =
 	"  float2 A : TEXCOORD0;\n"
 	"  float2 B : TEXCOORD1;\n"
 	"  float2 RR : TEXCOORD2;\n"
-	"  float2 dev : TEXCOORD3;\n"
 	"  float4 col : COLOR0;\n"
+	"  float4 nn : TEXCOORD4;\n"
 	"};\n"
-	"float InkSdf(float2 p, float2 a, float2 b, float2 rr) {\n"
+	"// 解析式像素盒覆盖率：以 SDF 梯度（局部法线）做半平面盒滤波精确积分，\n"
+	"// 轴向边过渡 1px、斜向边按 (|nx|+|ny|) 展宽到最多 1.414px，连续无采样台阶，贴近矢量光栅化。\n"
+	"float InkCoverage(float2 p, float2 a, float2 b, float2 rr) {\n"
 	"  float2 pa = p - a; float2 ba = b - a;\n"
-	"  float len2 = max(dot(ba, ba), 1e-6); float h = saturate(dot(pa, ba) / len2);\n"
-	"  float2 q = a + ba * h; float rad = lerp(rr.x, rr.y, h);\n"
-	"  return length(p - q) - rad;\n"
+	"  float len2 = max(dot(ba, ba), 1e-6); float h = dot(pa, ba) / len2;\n"
+	"  float hc = saturate(h);\n"
+	"  float2 q = a + ba * hc; float rad = lerp(rr.x, rr.y, hc);\n"
+	"  float2 v = p - q; float vl = max(length(v), 1e-5); float2 u = v / vl;\n"
+	"  float d = vl - rad; float2 g = u;\n"
+	"  if (h > 0.0 && h < 1.0) {\n"
+	"    // 锥形段：半径沿段线性变化，边界法线需叠加 -k*t，d 换算成真实距离 d/|∇d|\n"
+	"    float il = rsqrt(len2); float2 t = ba * il; float k = (rr.y - rr.x) * il;\n"
+	"    float2 gu = u - k * t; g = gu / max(length(gu), 1e-5);\n"
+	"    d *= rsqrt(1.0 + k * k);\n"
+	"  }\n"
+	"  float2 ag = abs(g);\n"
+	"  float na = max(ag.x, ag.y); float nb = min(ag.x, ag.y);\n"
+	"  float sum = na + nb; float w = -d + sum * 0.5;\n"
+	"  if (w <= 0.0) return 0.0;\n"
+	"  if (w >= sum) return 1.0;\n"
+	"  if (nb < 1e-4) return saturate(w / na);\n"
+	"  if (w <= nb) return (w * w) / (2.0 * na * nb);\n"
+	"  if (w <= na) return (w - 0.5 * nb) / na;\n"
+	"  float e = sum - w; return 1.0 - (e * e) / (2.0 * na * nb);\n"
 	"}\n"
 	"float4 main(VSOut i) : SV_TARGET {\n"
-	"  // 解析式覆盖率：沿 SDF 距离做 1.5px 宽的连续线性过渡（无离散采样量化台阶），\n"
-	"  // 边缘按设备像素精确计算，斜线/曲线轮廓平滑无锯齿；不做 gamma 提升，避免边缘硬化。\n"
-	"  float dd = InkSdf(i.dev, i.A, i.B, i.RR);\n"
-	"  float cov = saturate(0.5 - dd * 0.6667);\n"
+	"  // 像素中心用 SV_POSITION 求：锥形胶囊的顶点 dev 含 corner×radius 二次项，插值会有偏差，\n"
+	"  // 会让相邻两段在切分面两侧算出不同符号 → 双方都 discard 留下单像素白洞。\n"
+	"  float2 p = i.pos.xy;\n"
+	"  // 角平分线裁剪（零法线跳过）：相邻段互补，像素只落在一段里，避免圆帽重叠导致的双重覆盖\n"
+	"  if (dot(i.nn.xy, i.nn.xy) > 1e-8 && dot(p - i.A, i.nn.xy) < 0.0) discard;\n"
+	"  if (dot(i.nn.zw, i.nn.zw) > 1e-8 && dot(p - i.B, i.nn.zw) >= 0.0) discard;\n"
+	"  // 解析式覆盖率：以 SDF 梯度做局部半平面盒滤波精确积分，边缘按设备像素连续计算；\n"
+	"  // 不做 gamma 提升，避免边缘硬化。\n"
+	"  float cov = InkCoverage(p, i.A, i.B, i.RR);\n"
 	"  float al = i.col.a * cov; return float4(i.col.rgb * al, al);\n"
 	"}\n";
 
@@ -370,8 +404,9 @@ static bool InitDevice(RenderCtx& r) {
 		{ "TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 1, 8, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
 		{ "TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 1, 16, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
 		{ "TEXCOORD", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 24, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+		{ "TEXCOORD", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 40, D3D11_INPUT_PER_INSTANCE_DATA, 1 },
 	};
-	r.dev->CreateInputLayout(inkIl, 5, vsb->GetBufferPointer(), vsb->GetBufferSize(), &r.inkLayout);
+	r.dev->CreateInputLayout(inkIl, 6, vsb->GetBufferPointer(), vsb->GetBufferSize(), &r.inkLayout);
 
 	if (!Compile(kRingVs, "vs_5_0", &vsb) || !Compile(kRingPs, "ps_5_0", &psb)) return false;
 	r.dev->CreateVertexShader(vsb->GetBufferPointer(), vsb->GetBufferSize(), nullptr, &r.ringVs);
@@ -464,7 +499,7 @@ static bool UploadBackground(RenderCtx& r, const std::vector<uint32_t>& data, in
 }
 
 static void UploadLive(RenderCtx& r, const std::vector<float>& data) {
-	int count = (int)(data.size() / 10);
+	int count = (int)(data.size() / kInkFloats);
 	if (count <= 0) return;
 	UINT bytes = (UINT)(data.size() * sizeof(float));
 	if (bytes > (UINT)r.liveCap) {
@@ -486,7 +521,7 @@ static void UploadLive(RenderCtx& r, const std::vector<float>& data) {
 }
 
 static void UploadInkTo(RenderCtx& r, ComPtr<ID3D11Buffer>& vb, int& capOut, const std::vector<float>& data) {
-	int count = (int)(data.size() / 10);
+	int count = (int)(data.size() / kInkFloats);
 	if (count <= 0) return;
 	UINT bytes = (UINT)(data.size() * sizeof(float));
 	if (bytes > (UINT)capOut) {
@@ -665,7 +700,7 @@ static void PullLiveForFrame(RenderCtx& r, double* outPendingArr, double* outPen
 		if (c->liveVersion != r.liveVer) {
 			size_t total = c->live.size();
 			size_t changedF = c->liveChangedFloat & ~(size_t)1;
-			r.liveInstCount = (int)(total / 10);
+			r.liveInstCount = (int)(total / kInkFloats);
 			r.livePullTail = c->liveIncremental && r.liveVb && total > 0 && changedF < total
 				&& r.liveUploadedFloats > 0 && changedF <= r.liveUploadedFloats
 				&& (total * 4) <= (size_t)r.liveCap;
@@ -674,9 +709,9 @@ static void PullLiveForFrame(RenderCtx& r, double* outPendingArr, double* outPen
 			r.liveScratch.assign(c->live.begin(), c->live.end());
 			ver = c->liveVersion;
 			// 当前整层实时笔迹的页面空间包围盒（视图变化时仍需按新视图换算屏幕脏矩形）
-			if (total >= 10) {
+			if (total >= (size_t)kInkFloats) {
 				float box[4];
-				WsdBoxInstances(box, c->live.data(), 0, (int)(total / 10));
+				WsdBoxInstances(box, c->live.data(), 0, (int)(total / kInkFloats));
 				if (WsdBoxValid(box)) {
 					std::memcpy(r.liveBox, box, sizeof(r.liveBox));
 					r.liveBoxValid = true;
@@ -842,7 +877,7 @@ static void RenderPanes(RenderCtx& r) {
 			}
 			if (p.inkVersion != g.inkVer) {
 				size_t total = p.ink.size();
-				g.inkCount = (int)(total / 10);
+				g.inkCount = (int)(total / kInkFloats);
 				size_t startF = g.uploadedFloats & ~(size_t)1;
 				bool tailOnly = p.inkIncremental && g.instVb && total > g.uploadedFloats && startF <= g.uploadedFloats && (total * 4) <= (size_t)g.instCap;
 				if (tailOnly) {
@@ -943,7 +978,7 @@ static void RenderPanes(RenderCtx& r) {
 				r.ctx->VSSetShader(r.inkVs.Get(), nullptr, 0);
 				r.ctx->PSSetShader(r.inkPs.Get(), nullptr, 0);
 				r.ctx->OMSetBlendState(r.blend.Get(), nullptr, 0xFFFFFFFF);
-				UINT strides[2] = { 8, 40 };
+				UINT strides[2] = { 8, (UINT)(kInkFloats * 4) };
 				UINT offsets[2] = { 0, 0 };
 				if (needInk) {
 					ID3D11Buffer* vbs[2] = { r.quadVb.Get(), g.instVb.Get() };
@@ -1006,7 +1041,7 @@ static void SetInkConstants(RenderCtx& r, const float* view) {
 // 以 startInst 起始绘制 count 个墨迹胶囊实例（已提交/实时共用）。
 static void DrawInkInstances(RenderCtx& r, int startInst, int count, ID3D11Buffer* vb) {
 	if (count <= 0 || !vb || !r.quadVb || !r.inkLayout || !r.inkVs || !r.inkPs) return;
-	UINT strides[2] = { 8, 40 };
+	UINT strides[2] = { 8, (UINT)(kInkFloats * 4) };
 	UINT offsets[2] = { 0, 0 };
 	ID3D11Buffer* vbs[2] = { r.quadVb.Get(), vb };
 	r.ctx->IASetInputLayout(r.inkLayout.Get());
@@ -1284,8 +1319,8 @@ static void RenderFrame(RenderCtx& r) {
 		if (c->inkVersion != r.inkVer) {
 			inkCapVer = c->inkVersion;
 			inkTotal = c->ink.size();
-			newInstCount = (int)(inkTotal / 10);
-			// 追加时只传新增尾部（起始实例对齐到偶数，即 80 字节，满足 Map 偏移 16 字节对齐）
+			newInstCount = (int)(inkTotal / kInkFloats);
+			// 追加时只传新增尾部（起始实例对齐到偶数，即 112 字节，满足 Map 偏移 16 字节对齐）
 			inkStartF = r.uploadedFloats & ~(size_t)1;
 			bool tailOnly = c->inkIncremental && r.instVb && inkTotal > r.uploadedFloats && inkStartF <= r.uploadedFloats
 				&& (inkTotal * 4) <= (size_t)r.instCap;
@@ -1379,8 +1414,8 @@ static void RenderFrame(RenderCtx& r) {
 // 预热墨迹管线：第一次 DrawInstanced 会触发驱动延迟编译/分配管线状态（实测首笔实时笔画多出 ~30ms），
 // 在渲染线程就绪前用 1 个透明页外实例走一遍完整墨迹管线并 Present 一帧，之后第一笔不再卡。
 static void WarmupInk(RenderCtx& r) {
-	float dummy[10] = { -200.f, -200.f, -200.f, -200.f, 2.f, 2.f, 0.f, 0.f, 0.f, 0.f };
-	std::vector<float> v(dummy, dummy + 10);
+	float dummy[kInkFloats] = { -200.f, -200.f, -200.f, -200.f, 2.f, 2.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
+	std::vector<float> v(dummy, dummy + kInkFloats);
 	if (!r.instVb) UploadInk(r, v);
 	if (!r.liveVb) UploadLive(r, v);
 	if (!r.instVb || !r.liveVb) return;
@@ -1401,7 +1436,7 @@ static void WarmupInk(RenderCtx& r) {
 	r.ctx->ClearRenderTargetView(wrtv, cl);
 	ID3D11Buffer* cbs[] = { r.cb.Get() };
 	r.ctx->VSSetConstantBuffers(0, 1, cbs);
-	UINT strides[2] = { 8, 40 };
+	UINT strides[2] = { 8, (UINT)(kInkFloats * 4) };
 	UINT offsets[2] = { 0, 0 };
 	ID3D11Buffer* vbs[2] = { r.quadVb.Get(), r.instVb.Get() };
 	r.ctx->IASetInputLayout(r.inkLayout.Get());
@@ -1511,8 +1546,8 @@ static void ProcessOffscreen(RenderCtx& r) {
 			}
 			ID3D11Buffer* inkVb = nullptr;
 			int inkInst = inkCount;
-			if (inkInst > 0 && (int)ink.size() >= inkInst * 10) {
-				UINT bytes = (UINT)((size_t)inkInst * 10 * sizeof(float));
+			if (inkInst > 0 && (int)ink.size() >= inkInst * kInkFloats) {
+				UINT bytes = (UINT)((size_t)inkInst * kInkFloats * sizeof(float));
 				if (bytes > (UINT)r.offInkCap) {
 					r.offInkVb.Reset();
 					UINT cap = 65536;
@@ -1585,7 +1620,7 @@ static void ProcessOffscreen(RenderCtx& r) {
 				iu.img[0] = 1.f; iu.img[1] = 1.f; iu.img[2] = 0; iu.img[3] = 0;
 				r.ctx->UpdateSubresource(r.cb.Get(), 0, nullptr, &iu, 0, 0);
 				ID3D11Buffer* vbs[2] = { r.quadVb.Get(), inkVb };
-				UINT strides[2] = { 8, 40 };
+				UINT strides[2] = { 8, (UINT)(kInkFloats * 4) };
 				UINT offsets[2] = { 0, 0 };
 				r.ctx->IASetInputLayout(r.inkLayout.Get());
 				r.ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);

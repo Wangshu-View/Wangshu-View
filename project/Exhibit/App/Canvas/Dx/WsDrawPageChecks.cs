@@ -116,6 +116,12 @@ internal static class WsDrawPageChecks
 		double zoomSyncErr = -1;
 		bool recenterViewPass = false;
 		double recenterViewErr = -1;
+		bool clampCenterPass = false;
+		double clampCenterErr = -1;
+		bool limitPass = false;
+		double limitErr = -1;
+		double limitMapErr = -1;
+		double limitCenterErr = -1;
 		int bigInstances = 0;
 		double rebuildMs = -1;
 		double frameMs = -1;
@@ -506,6 +512,77 @@ internal static class WsDrawPageChecks
 				err2 = Math.Max(err2, Math.Abs(nat[5] - cm.OffsetY * dy));
 				recenterViewErr = err2;
 				recenterViewPass = err2 < 1.0;
+
+				// 4b) 超上限外部视图：ApplyExternalView 夹紧缩放时必须保持控件中心页面点不变（防回推甩飞）
+				{
+					double cw = canvas.ActualWidth;
+					double ch = canvas.ActualHeight;
+					Matrix m0 = canvas.CanvasViewMatrix;
+					double cx = cw / 2.0;
+					double cy = ch / 2.0;
+					double px = (cx - m0.OffsetX) / m0.M11;
+					double py = (cy - m0.OffsetY) / m0.M11;
+					double over = Viewport.MaxScale * 2.5;
+					canvas.ApplyExternalView(new Matrix(over, 0.0, 0.0, over, cx - px * over, cy - py * over));
+					await Task.Delay(120);
+					Matrix m1 = canvas.CanvasViewMatrix;
+					double qx = (cx - m1.OffsetX) / m1.M11;
+					double qy = (cy - m1.OffsetY) / m1.M11;
+					clampCenterErr = Math.Max(Math.Abs(qx - px), Math.Abs(qy - py)) * m1.M11;
+					clampCenterPass = Math.Abs(m1.M11 - Viewport.MaxScale) < 1e-6 && clampCenterErr < 0.05;
+				}
+
+				// 4c) 原生极限缩放：先到 7.5 倍，再两指以控件中心为锚点狂拉，原生限位应夹在托管上限，
+				//     回推后缩放 = MaxScale、视图矩阵一致、中心页面点不跳。
+				{
+					canvas.Zoom(7.5 / Math.Max(canvas.CanvasViewMatrix.M11, 1e-6));
+					await Task.Delay(160);
+					DpiScale dpi2 = VisualTreeHelper.GetDpi(canvas);
+					double dx2 = dpi2.DpiScaleX;
+					double cw = canvas.ActualWidth;
+					double ch = canvas.ActualHeight;
+					double cx = cw / 2.0;
+					double cy = ch / 2.0;
+					Matrix m0 = canvas.CanvasViewMatrix;
+					double px = (cx - m0.OffsetX) / m0.M11;
+					double py = (cy - m0.OffsetY) / m0.M11;
+					uint pidA = 0x7201, pidB = 0x7202;
+					void ST(int type, uint pid, float x, float y)
+					{
+						overlay.SimEvent(type, 1, pid, 4, x, y, 0.5f);
+					}
+					float d0 = 40f;
+					ST(0, pidA, (float)cx - d0, (float)cy);
+					ST(0, pidB, (float)cx + d0, (float)cy);
+					for (int i = 1; i <= 4; i++)
+					{
+						float d = d0 + i * 80f;
+						ST(1, pidA, (float)cx - d, (float)cy);
+						ST(1, pidB, (float)cx + d, (float)cy);
+					}
+					ST(2, pidA, (float)cx - (d0 + 320f), (float)cy);
+					ST(2, pidB, (float)cx + (d0 + 320f), (float)cy);
+					await Task.Delay(260);
+					Matrix m1 = canvas.CanvasViewMatrix;
+					float[] nat2 = overlay.GetView();
+					double mapErr = 0.0;
+					mapErr = Math.Max(mapErr, Math.Abs(nat2[0] - m1.M11 * dx2));
+					mapErr = Math.Max(mapErr, Math.Abs(nat2[3] - m1.M22 * dpi2.DpiScaleY));
+					mapErr = Math.Max(mapErr, Math.Abs(nat2[4] - m1.OffsetX * dx2));
+					mapErr = Math.Max(mapErr, Math.Abs(nat2[5] - m1.OffsetY * dpi2.DpiScaleY));
+					double qx = (cx - m1.OffsetX) / m1.M11;
+					double qy = (cy - m1.OffsetY) / m1.M11;
+					limitCenterErr = Math.Max(Math.Abs(qx - px), Math.Abs(qy - py)) * m1.M11;
+					limitMapErr = mapErr;
+					limitErr = Math.Abs(m1.M11 - Viewport.MaxScale);
+					limitPass = limitErr < 1e-6 && mapErr < 1.0 && limitCenterErr < 1.5 && nat2[0] <= Viewport.MaxScale * dx2 + 0.05;
+					if (!limitPass)
+					{
+						error += "限位放大: scale=" + m1.M11.ToString("0.000") + " nat=" + nat2[0].ToString("0.000") + "/" + (Viewport.MaxScale * dx2).ToString("0.000") + " mapErr=" + mapErr.ToString("0.00") + " centerErr=" + limitCenterErr.ToString("0.00") + "; ";
+					}
+					canvas.Recenter();
+					await Task.Delay(140);
+				}
 			}
 
 			// ---- 5) 2000 笔门槛 ----
@@ -609,7 +686,12 @@ internal static class WsDrawPageChecks
 					error += "设备丢失回退: wasActive=" + wasActive + " lost=" + overlay.IsDeviceLost + " active=" + overlay.IsActive + " dx=" + canvas.DxOverlayActive + "; ";
 				}
 			}
-			pass = string.IsNullOrEmpty(error) && active0 && penPass && touchPass && exportPass && hoverPass && singleErasePass && singlePalmPass && gesturePass && zoomSyncPass && recenterViewPass && gatePass && fallbackPass && deviceLostFallback;
+			pass = string.IsNullOrEmpty(error) && active0 && penPass && touchPass && exportPass && hoverPass && singleErasePass && singlePalmPass && gesturePass && zoomSyncPass && recenterViewPass && clampCenterPass && limitPass && gatePass && fallbackPass && deviceLostFallback;
+		if (!clampCenterPass && string.IsNullOrEmpty(error))
+		{
+			error += "超限夹紧中心: err=" + clampCenterErr.ToString("0.000") + "px; ";
+			pass = false;
+		}
 		}
 		catch (Exception ex)
 		{
@@ -625,7 +707,7 @@ internal static class WsDrawPageChecks
 		json.Append($"  \"pen\": {{\"pass\": {(penPass ? "true" : "false")}, \"strokes\": {penStrokeCount}, \"nodes\": {penNodeCount}, \"commits\": {overlay.Commits}, \"inkPixels\": {penInk}, \"maxDist\": {penMaxDist:0.00}, \"liveClean\": {(penLiveClean ? "true" : "false")}, \"err\": \"{Esc(penErr)}\"}},\n");
 		json.Append($"  \"touch\": {{\"pass\": {(touchPass ? "true" : "false")}, \"strokes\": {touchStrokeCount}, \"err\": \"{Esc(touchErr)}\"}},\n");
 		json.Append($"  \"gesture\": {{\"pass\": {(gesturePass ? "true" : "false")}, \"scaleBefore\": {gestureScaleBefore:0.000}, \"scaleAfter\": {gestureScaleAfter:0.000}, \"viewMapErr\": {gestureViewErr:0.000}, \"strokes\": {gestureStrokeCount}, \"err\": \"{Esc(gestureErr)}\"}},\n");
-		json.Append($"  \"zoomSync\": {{\"pass\": {(zoomSyncPass ? "true" : "false")}, \"err\": {zoomSyncErr:0.000}, \"recenterPass\": {(recenterViewPass ? "true" : "false")}, \"recenterErr\": {recenterViewErr:0.000}}},\n");
+		json.Append($"  \"zoomSync\": {{\"pass\": {(zoomSyncPass ? "true" : "false")}, \"err\": {zoomSyncErr:0.000}, \"recenterPass\": {(recenterViewPass ? "true" : "false")}, \"recenterErr\": {recenterViewErr:0.000}, \"clampCenterPass\": {(clampCenterPass ? "true" : "false")}, \"clampCenterErr\": {clampCenterErr:0.000}, \"limitPass\": {(limitPass ? "true" : "false")}, \"limitScaleErr\": {limitErr:0.000000}, \"limitMapErr\": {limitMapErr:0.000}, \"limitCenterErr\": {limitCenterErr:0.000}}},\n");
 		json.Append($"  \"gate2000\": {{\"pass\": {(gatePass ? "true" : "false")}, \"instances\": {bigInstances}, \"rebuildMs\": {rebuildMs:0.00}, \"frameOk\": {(frameOk ? "true" : "false")}}},\n");
 		json.Append($"  \"export\": {{\"pass\": {(exportPass ? "true" : "false")}, \"width\": {exportW}, \"height\": {exportH}, \"meanDiff\": {exportMean:0.000}, \"pctDiff48\": {exportPct48:0.000}, \"maxDiff\": {exportMax}}},\n");
 		json.Append($"  \"singleEraser\": {(singleErasePass ? "true" : "false")}, \"singlePalm\": {(singlePalmPass ? "true" : "false")}, \"hoverRing\": {(hoverPass ? "true" : "false")}, \"deviceLostFallback\": {(deviceLostFallback ? "true" : "false")},\n");

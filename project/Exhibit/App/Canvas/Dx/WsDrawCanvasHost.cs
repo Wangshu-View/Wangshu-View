@@ -58,6 +58,10 @@ internal class WsDrawCanvasHost : HwndHost
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_set_view(IntPtr canvas, float[] m6);
 
+	/// <summary>同步原生手势/滚轮缩放上下限（客户区物理像素/页面像素）。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_set_view_limits(IntPtr canvas, float minScale, float maxScale);
+
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_set_clear_color(IntPtr canvas, uint argb);
 
@@ -73,7 +77,7 @@ internal class WsDrawCanvasHost : HwndHost
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_clear_ink(IntPtr canvas);
 
-	/// <summary>按笔设置全部墨迹：strokeFloatCounts 为每笔的 float 数（实例数×10），用于维护笔迹偏移以支持单笔移除。</summary>
+	/// <summary>按笔设置全部墨迹：strokeFloatCounts 为每笔的 float 数（实例数×14），用于维护笔迹偏移以支持单笔移除。</summary>
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_ink_set_strokes(IntPtr canvas, IntPtr instances, int floatCount, [In] int[] strokeFloatCounts, int strokeCount);
 
@@ -411,7 +415,7 @@ internal class WsDrawCanvasHost : HwndHost
 		return output;
 	}
 
-	/// <summary>整层替换已提交墨迹（胶囊实例，每实例 10 float，floatCount = 实例数 * 10）。</summary>
+	/// <summary>整层替换已提交墨迹（胶囊实例，每实例 14 float，floatCount = 实例数 * 14）。</summary>
 	public bool SetInk(float[] instances, int floatCount)
 	{
 		if (_canvas == IntPtr.Zero)
@@ -476,7 +480,7 @@ internal class WsDrawCanvasHost : HwndHost
 		}
 	}
 
-	/// <summary>按笔设置全部墨迹（每实例 10 float，strokeFloatCounts 为每笔 float 数）。</summary>
+	/// <summary>按笔设置全部墨迹（每实例 14 float，strokeFloatCounts 为每笔 float 数）。</summary>
 	public bool SetInkStrokes(float[] instances, int floatCount, int[] strokeFloatCounts, int strokeCount)
 	{
 		if (_canvas == IntPtr.Zero || instances == null || floatCount <= 0)
@@ -500,7 +504,7 @@ internal class WsDrawCanvasHost : HwndHost
 		return true;
 	}
 
-	/// <summary>追加单笔墨迹（每实例 10 float）。</summary>
+	/// <summary>追加单笔墨迹（每实例 14 float）。</summary>
 	public bool AppendInkStroke(float[] instances, int floatCount)
 	{
 		if (_canvas == IntPtr.Zero || instances == null || floatCount <= 0)
@@ -710,6 +714,15 @@ internal class WsDrawCanvasHost : HwndHost
 	}
 
 	/// <summary>启用原生实时层并设置画笔：颜色未预乘 0..1，半径单位页面像素。</summary>
+	/// <summary>同步原生手势/滚轮缩放上下限（客户区物理像素/页面像素）。</summary>
+	public void SetViewLimits(float minScale, float maxScale)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_set_view_limits(_canvas, minScale, maxScale);
+		}
+	}
+
 	/// <summary>实时层落墨开关；橡皮等非落墨工具下必须关闭并清空残留实时笔迹。</summary>
 	public void SetLiveEnabled(bool on)
 	{
@@ -732,7 +745,7 @@ internal class WsDrawCanvasHost : HwndHost
 	{
 		if (_canvas != IntPtr.Zero)
 		{
-			wsd_live_set_instances(_canvas, pane, floatCount > 0 ? data : null, floatCount / 10);
+			wsd_live_set_instances(_canvas, pane, floatCount > 0 ? data : null, floatCount / WsDrawInkBridge.FloatsPerInstance);
 		}
 	}
 
@@ -747,7 +760,7 @@ internal class WsDrawCanvasHost : HwndHost
 
 	/// <summary>
 	/// 实时层尾段增量更新：只把 [firstChanged, totalCount) 的实例传给原生（旧前缀保留，GPU 尾段上传 + 脏矩形重绘）。
-	/// data 为完整实例列表（totalCount*10 float）；sampleMs 用原生输入时间轴，令延迟统计覆盖完整链路。
+	/// data 为完整实例列表（totalCount*14 float）；sampleMs 用原生输入时间轴，令延迟统计覆盖完整链路。
 	/// </summary>
 	public void UpdateLiveInstances(int pane, List<float> data, int totalCount, int firstChanged, double sampleMs)
 	{
@@ -1055,11 +1068,14 @@ internal static class WsDrawEnginePolicy
 
 /// <summary>
 /// WSDraw 墨迹桥接：把生产管线的 CachedInkStroke（InkNode 序列 + 颜色）转成 GPU 胶囊实例。
-/// 每实例 10 float：Ax Ay Bx By r0 r1 R G B A；坐标为页面像素，半径为页面像素，颜色未预乘 0..1。
+/// 每实例 14 float：Ax Ay Bx By r0 r1 R G B A n0x n0y n1x n1y；坐标为页面像素，半径为页面像素，
+/// 颜色未预乘 0..1；起止切分法线为页面空间单位向量（零向量表示笔画端点/圆点，不裁剪）。
+/// 相邻段在公共端点按角平分线互补切分（法线 normalize(前段方向+后段方向)，近回折取新段方向），
+/// 使像素只落在其中一段内，消除圆帽重叠导致的细笔节点叠色小点。
 /// </summary>
 internal static class WsDrawInkBridge
 {
-	public const int FloatsPerInstance = 10;
+	public const int FloatsPerInstance = 14;
 
 	/// <summary>整层重建：清空 output 并把所有笔迹转成实例，返回实例数。</summary>
 	public static int BuildInstances(IEnumerable<CachedInkStroke> strokes, List<float> output)
@@ -1097,7 +1113,7 @@ internal static class WsDrawInkBridge
 
 	public static int AppendRange(IReadOnlyList<InkNode> nodes, int start, int end, Color color, List<float> output)
 	{
-		if (nodes == null || start >= end)
+		if (nodes == null || start >= end || end > nodes.Count)
 		{
 			return 0;
 		}
@@ -1112,7 +1128,7 @@ internal static class WsDrawInkBridge
 			InkNode only = nodes[start];
 			if (only.Radius > 0.01)
 			{
-				Push(output, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a);
+				Push(output, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a, 0.0, 0.0, 0.0, 0.0);
 				added++;
 			}
 			return added;
@@ -1125,7 +1141,8 @@ internal static class WsDrawInkBridge
 			{
 				continue;
 			}
-			Push(output, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a);
+			SegmentNormals(nodes, i, out double n0x, out double n0y, out double n1x, out double n1y);
+			Push(output, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a, n0x, n0y, n1x, n1y);
 			added++;
 		}
 		return added;
@@ -1148,9 +1165,9 @@ internal static class WsDrawInkBridge
 		return AppendRange(nodes, 0, nodes.Length, color, ref buf, ref count);
 	}
 
-	public static int AppendRange(InkNode[] nodes, int start, int end, Color color, ref float[] buf, ref int count)
+	public static int AppendRange(IReadOnlyList<InkNode> nodes, int start, int end, Color color, ref float[] buf, ref int count)
 	{
-		if (nodes == null || start >= end)
+		if (nodes == null || start >= end || end > nodes.Count)
 		{
 			return 0;
 		}
@@ -1161,11 +1178,11 @@ internal static class WsDrawInkBridge
 		float a = color.A / 255f;
 		if (n == 1)
 		{
-			EnsureBuffer(ref buf, count + FloatsPerInstance);
 			InkNode only = nodes[start];
 			if (only.Radius > 0.01)
 			{
-				Push(buf, ref count, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a);
+				EnsureBuffer(ref buf, count + FloatsPerInstance);
+				Push(buf, ref count, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a, 0.0, 0.0, 0.0, 0.0);
 				return 1;
 			}
 			return 0;
@@ -1180,46 +1197,68 @@ internal static class WsDrawInkBridge
 			{
 				continue;
 			}
-			Push(buf, ref count, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a);
+			SegmentNormals(nodes, i, out double n0x, out double n0y, out double n1x, out double n1y);
+			Push(buf, ref count, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a, n0x, n0y, n1x, n1y);
 		}
 		return (count - before) / FloatsPerInstance;
 	}
 
-	public static int AppendRange(IReadOnlyList<InkNode> nodes, int start, int end, Color color, ref float[] buf, ref int count)
+	private static void SegmentDirection(IReadOnlyList<InkNode> nodes, int index, out double dx, out double dy)
 	{
-		if (nodes == null || start >= end)
+		InkNode a = nodes[index];
+		InkNode b = nodes[index + 1];
+		dx = b.Position.X - a.Position.X;
+		dy = b.Position.Y - a.Position.Y;
+		double len = Math.Sqrt(dx * dx + dy * dy);
+		if (len > 1e-6)
 		{
-			return 0;
+			dx /= len;
+			dy /= len;
+			return;
 		}
-		int n = end - start;
-		float r = color.R / 255f;
-		float g = color.G / 255f;
-		float b = color.B / 255f;
-		float a = color.A / 255f;
-		if (n == 1)
+		dx = 0.0;
+		dy = 0.0;
+	}
+
+	/// <summary>
+	/// 相邻段在公共端点的切分法线：角平分线方向 normalize(u+v)；转角 ≤ 90°（|u+v| ≥ √2）才切分。
+	/// 转角 &gt; 90° 时半平面会切掉只属于本段、邻段不覆盖的外侧区域（单像素白洞），故返回零向量 = 不裁剪。
+	/// 任一段为零长度方向时同样不裁剪。
+	/// </summary>
+	private static void Bisector(double ux, double uy, double vx, double vy, out double mx, out double my)
+	{
+		double sx = ux + vx;
+		double sy = uy + vy;
+		double sl = Math.Sqrt(sx * sx + sy * sy);
+		if (sl >= 1.4142)
 		{
-			EnsureBuffer(ref buf, count + FloatsPerInstance);
-			InkNode only = nodes[start];
-			if (only.Radius > 0.01)
-			{
-				Push(buf, ref count, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a);
-				return 1;
-			}
-			return 0;
+			mx = sx / sl;
+			my = sy / sl;
+			return;
 		}
-		EnsureBuffer(ref buf, count + (n - 1) * FloatsPerInstance);
-		int before = count;
-		for (int i = start; i < end - 1; i++)
+		mx = 0.0;
+		my = 0.0;
+	}
+
+	/// <summary>段 i（nodes[i]→nodes[i+1]）的起止切分法线；邻居方向取自完整 nodes 列表（需包含 i-1 与 i+2）。</summary>
+	private static void SegmentNormals(IReadOnlyList<InkNode> nodes, int i, out double n0x, out double n0y, out double n1x, out double n1y)
+	{
+		n0x = 0.0;
+		n0y = 0.0;
+		n1x = 0.0;
+		n1y = 0.0;
+		if (i > 0)
 		{
-			InkNode n0 = nodes[i];
-			InkNode n1 = nodes[i + 1];
-			if (n0.Radius <= 0.01 && n1.Radius <= 0.01)
-			{
-				continue;
-			}
-			Push(buf, ref count, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a);
+			SegmentDirection(nodes, i - 1, out double ux, out double uy);
+			SegmentDirection(nodes, i, out double vx, out double vy);
+			Bisector(ux, uy, vx, vy, out n0x, out n0y);
 		}
-		return (count - before) / FloatsPerInstance;
+		if (i + 2 < nodes.Count)
+		{
+			SegmentDirection(nodes, i, out double vx2, out double vy2);
+			SegmentDirection(nodes, i + 1, out double wx, out double wy);
+			Bisector(vx2, vy2, wx, wy, out n1x, out n1y);
+		}
 	}
 
 	private static void EnsureBuffer(ref float[] buf, int required)
@@ -1241,7 +1280,7 @@ internal static class WsDrawInkBridge
 		buf = next;
 	}
 
-	private static void Push(float[] buf, ref int count, double ax, double ay, double bx, double by, double r0, double r1, float r, float g, float b, float a)
+	private static void Push(float[] buf, ref int count, double ax, double ay, double bx, double by, double r0, double r1, float r, float g, float b, float a, double n0x, double n0y, double n1x, double n1y)
 	{
 		int i = count;
 		buf[i] = (float)ax;
@@ -1254,11 +1293,15 @@ internal static class WsDrawInkBridge
 		buf[i + 7] = g;
 		buf[i + 8] = b;
 		buf[i + 9] = a;
+		buf[i + 10] = (float)n0x;
+		buf[i + 11] = (float)n0y;
+		buf[i + 12] = (float)n1x;
+		buf[i + 13] = (float)n1y;
 		count = i + FloatsPerInstance;
 	}
 
 	/// <summary>单节点（圆点）或整段列表的通用追加。</summary>
-	private static void Push(List<float> output, double ax, double ay, double bx, double by, double r0, double r1, float r, float g, float b, float a)
+	private static void Push(List<float> output, double ax, double ay, double bx, double by, double r0, double r1, float r, float g, float b, float a, double n0x, double n0y, double n1x, double n1y)
 	{
 		output.Add((float)ax);
 		output.Add((float)ay);
@@ -1270,6 +1313,10 @@ internal static class WsDrawInkBridge
 		output.Add(g);
 		output.Add(b);
 		output.Add(a);
+		output.Add((float)n0x);
+		output.Add((float)n0y);
+		output.Add((float)n1x);
+		output.Add((float)n1y);
 	}
 
 	public static float[] ToArray(List<float> output)

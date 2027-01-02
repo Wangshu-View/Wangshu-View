@@ -46,6 +46,10 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private readonly float[] _nativeViewBuf = new float[6];
 
+	private float _lastViewMin = float.NaN;
+
+	private float _lastViewMax = float.NaN;
+
 	private readonly float[] _paperQuad = new float[24];
 
 	private readonly float[] _imageQuad = new float[24];
@@ -360,6 +364,9 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		PollInput(_events);
 		_events.Clear();
 		SyncScene(c);
+		_lastViewMin = float.NaN;
+		_lastViewMax = float.NaN;
+		SyncViewLimits(c, VisualTreeHelper.GetDpi(c));
 		PushInitialView(c);
 		SyncStyle(c, c.CanvasViewMatrix, VisualTreeHelper.GetDpi(c));
 		_crosshairOn = false;
@@ -468,6 +475,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			SyncStrokeIndexMap();
 		}
 		DpiScale dpi = VisualTreeHelper.GetDpi(c);
+		SyncViewLimits(c, dpi);
 		SyncView(c, dpi);
 		SyncScene(c);
 		CheckSceneWatchdog(c);
@@ -514,6 +522,24 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		SetView(_dxView);
 		Array.Copy(_dxView, _lastNativeView, 6);
 		_ackedNativeVer = ViewVersion;
+	}
+
+	/// <summary>把托管缩放上下限（页面最小缩放 × DPI、Viewport.MaxScale × DPI）同步给原生手势/滚轮，避免原生超界后回推被夹紧跳视口。</summary>
+	private void SyncViewLimits(ZoomCanvas c, DpiScale dpi)
+	{
+		double dx = dpi.DpiScaleX;
+		if (dx <= 0.0)
+		{
+			return;
+		}
+		float min = (float)(c.CurrentPage.View.MinimumScale * dx);
+		float max = (float)(Viewport.MaxScale * dx);
+		if (min != _lastViewMin || max != _lastViewMax)
+		{
+			SetViewLimits(min, max);
+			_lastViewMin = min;
+			_lastViewMax = max;
+		}
 	}
 
 	private void SyncView(ZoomCanvas c, DpiScale dpi)

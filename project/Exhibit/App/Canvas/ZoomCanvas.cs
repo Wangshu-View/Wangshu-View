@@ -298,7 +298,22 @@ public sealed class ZoomCanvas : FrameworkElement
 		{
 			return;
 		}
-		_page.View.SetView(m.M11, new PointD(m.OffsetX, m.OffsetY));
+		double scale = m.M11;
+		double clamped = Math.Clamp(scale, View.MinimumScale, Viewport.MaxScale);
+		if (clamped != scale)
+		{
+			// 原生视图超出托管缩放范围：保持控件中心对应的页面点不变，只按夹紧后的缩放重算偏移，
+			// 否则 SetView 夹缩放却保留按旧缩放算的 Offset，Changed→ConstrainView 会把视口甩到别处。
+			double cx = ActualWidth / 2.0;
+			double cy = ActualHeight / 2.0;
+			double px = (cx - m.OffsetX) / scale;
+			double py = (cy - m.OffsetY) / scale;
+			View.SetView(clamped, new PointD(cx - px * clamped, cy - py * clamped));
+		}
+		else
+		{
+			View.SetView(scale, new PointD(m.OffsetX, m.OffsetY));
+		}
 		Changed();
 	}
 
