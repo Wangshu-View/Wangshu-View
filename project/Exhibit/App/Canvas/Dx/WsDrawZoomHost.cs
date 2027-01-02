@@ -83,23 +83,13 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private readonly List<InkNode> _liveNodes = new List<InkNode>();
 
-	private float[] _liveFloats = new float[1024];
-
-	private int _liveFloatCount;
+	private readonly WsDrawLiveCache _liveCache = new WsDrawLiveCache();
 
 	private InkBuilder? _builder;
 
 	private NativeInputCallback? _inputCallback;
 
 	private bool _inNativeCallback;
-
-	private readonly List<InkNode> _stableNodes = new List<InkNode>();
-
-	private float[] _stableFloats = new float[1024];
-
-	private int _stableFloatCount;
-
-	private int _stableCount = 0;
 
 	private WsDrawPointerKind _activeKind;
 
@@ -1437,10 +1427,7 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private void ResetLiveCaches()
 	{
-		_stableNodes.Clear();
-		_stableFloatCount = 0;
-		_liveFloatCount = 0;
-		_stableCount = 0;
+		_liveCache.Reset();
 	}
 
 	private void PushLive(int pane, double sampleMs)
@@ -1452,49 +1439,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		_liveNodes.Clear();
 		_builder.CopyRenderedNodes(_liveNodes);
 		int stable = _builder.RenderedStableCount;
-		if (stable < _stableCount)
-		{
-			ResetLiveCaches();
-		}
-		int prevStable = _stableCount;
-		int oldStableFloats = _stableFloatCount;
-		if (stable > _stableCount)
-		{
-			// 稳定前缀扩展：只把新增稳定节点补进缓存（稳定节点一经确定不再改变），
-			// 实例侧只追加新产生的段 [max(0, 旧稳定数-1), 新稳定数)（含跨边界段）。
-			_stableNodes.Capacity = Math.Max(_stableNodes.Capacity, stable);
-			for (int i = _stableCount; i < stable; i++)
-			{
-				_stableNodes.Add(_liveNodes[i]);
-			}
-			int from = prevStable > 0 ? prevStable - 1 : 0;
-			WsDrawInkBridge.AppendRange(_stableNodes, from, stable, _builder.Settings.Color, ref _stableFloats, ref _stableFloatCount);
-			_stableCount = stable;
-			if (_stableFloatCount > oldStableFloats)
-			{
-				// 稳定前缀在实时层中的前缀同步扩展（旧前缀内容不变）
-				int need = _stableFloatCount;
-				if (_liveFloats.Length < need)
-				{
-					int cap = _liveFloats.Length < 64 ? 64 : _liveFloats.Length;
-					while (cap < need)
-					{
-						cap *= 2;
-					}
-					float[] next = new float[cap];
-					Array.Copy(_liveFloats, next, oldStableFloats);
-					_liveFloats = next;
-				}
-				Array.Copy(_stableFloats, oldStableFloats, _liveFloats, oldStableFloats, _stableFloatCount - oldStableFloats);
-			}
-		}
-		_liveFloatCount = _stableFloatCount;
-		if (stable < _liveNodes.Count)
-		{
-			WsDrawInkBridge.AppendRange(_liveNodes, stable, _liveNodes.Count, _builder.Settings.Color, ref _liveFloats, ref _liveFloatCount);
-		}
-		int firstChanged = Math.Max(0, Math.Min(prevStable, stable) - 1);
-		UpdateLiveInstances(pane, _liveFloats, _liveFloatCount / WsDrawInkBridge.FloatsPerInstance, firstChanged, sampleMs);
+		int total = _liveCache.Update(_liveNodes, stable, _builder.Settings.Color, out int firstChanged);
+		UpdateLiveInstances(pane, _liveCache.Floats, total, firstChanged, sampleMs);
 	}
 
 	private void CommitBuilder(ZoomCanvas c)
