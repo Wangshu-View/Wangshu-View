@@ -45,6 +45,9 @@ internal static class WsDrawEraseChecks
 		int greenDraw = -1, greenBase = -1, greenGhost = -1, greenClear = -1;
 		int strokesBeforeClear = -1;
 		bool clearOk = false;
+		int greenFinalClear = -1;
+		int strokesBeforeFinalClear = -1, strokesAfterFinalClear = -1;
+		bool clearFinalOk = false;
 		int liveEraseBefore = -1, liveEraseMid = -1;
 		double fastRadius = -1;
 		bool liveEraseMidOk = false;
@@ -224,11 +227,29 @@ internal static class WsDrawEraseChecks
 			liveEraseMidOk = liveEraseBefore > 200 && liveEraseMid >= 0 && liveEraseMid < liveEraseBefore - Math.Max(30, liveEraseBefore / 20);
 			speedEraserOk = fastRadius > 27.0;
 
+			// 6) 擦除事务结束之后再清空 → 必须仍然立刻清干净。
+			//    擦除事务期间 OnStrokesChanged 只置 _erasePending、不更新按笔索引；
+			//    若整层重建后不同步索引，这里的增量删除会按陈旧索引落到错误笔/越界空操作，
+			//    表现为 toast 说“已清空当前页笔迹”但画面上的笔迹纹丝不动。
+			strokesBeforeFinalClear = liveDoc.Strokes.Count;
+			clearFinalOk = window.Surface.ClearAnnotationStrokes();
+			await Task.Delay(450);
+			{
+				var shot = await CaptureAsync();
+				greenFinalClear = CountGreen(shot.data);
+				SavePng(shot.data, shot.w, shot.h, Path.ChangeExtension(reportPath, null) + "_after_final_clear.png");
+			}
+			strokesAfterFinalClear = liveDoc.Strokes.Count;
+			bool finalClearOk = strokesBeforeFinalClear == 0
+				? greenFinalClear < 30
+				: (clearFinalOk && strokesAfterFinalClear == 0 && greenFinalClear < 30);
+
 			pass = activeBefore && activeAfterEraser && strokesAfterDraw == 2 && greenDraw > 200
 				&& Math.Abs(greenGhost - greenBase) <= Math.Max(30, greenBase / 50)
 				&& clearOk && strokesBeforeClear == 2 && strokesAfterClear == 0 && greenClear < 30
-				&& liveEraseMidOk && speedEraserOk;
-			log.Append($"strokesAfterDraw={strokesAfterDraw} greenDraw={greenDraw} greenBase={greenBase} greenGhost={greenGhost} clearOk={clearOk} strokesBeforeClear={strokesBeforeClear} strokesAfterClear={strokesAfterClear} greenClear={greenClear} liveEraseBefore={liveEraseBefore} liveEraseMid={liveEraseMid} liveEraseMidOk={liveEraseMidOk} fastRadius={fastRadius:0.0} speedEraserOk={speedEraserOk}");
+				&& liveEraseMidOk && speedEraserOk
+				&& finalClearOk;
+			log.Append($"strokesAfterDraw={strokesAfterDraw} greenDraw={greenDraw} greenBase={greenBase} greenGhost={greenGhost} clearOk={clearOk} strokesBeforeClear={strokesBeforeClear} strokesAfterClear={strokesAfterClear} greenClear={greenClear} liveEraseBefore={liveEraseBefore} liveEraseMid={liveEraseMid} liveEraseMidOk={liveEraseMidOk} fastRadius={fastRadius:0.0} speedEraserOk={speedEraserOk} strokesBeforeFinalClear={strokesBeforeFinalClear} clearFinalOk={clearFinalOk} strokesAfterFinalClear={strokesAfterFinalClear} greenFinalClear={greenFinalClear} finalClearOk={finalClearOk}");
 		}
 		catch (Exception ex)
 		{

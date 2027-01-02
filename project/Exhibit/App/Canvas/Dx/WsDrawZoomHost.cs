@@ -161,6 +161,10 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private long _rebuildGeneration;
 
+	// 文档笔迹版本号：每次 StrokesChanged 递增。后台重建用它判断“快照之后文档是否又变过”，
+	// 比比较笔迹条数可靠——一条被另一条顶掉时条数不变，但内容已经不同。
+	private long _strokesVersion;
+
 	// 按笔墨迹索引映射（与原生 inkStrokes 一一对应，支持单笔增量追加/移除）
 	private readonly List<CachedInkStroke> _strokeList = new List<CachedInkStroke>();
 	private readonly Dictionary<CachedInkStroke, int> _strokeIndexMap = new Dictionary<CachedInkStroke, int>();
@@ -770,6 +774,9 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 
 	private void OnStrokesChanged(object? sender, StrokeCollectionChangedEventArgs e)
 	{
+		// 先记版本再做任何判断：即便本次因未激活/擦除事务而提前返回，也要让在飞的后台重建失效，
+		// 否则它会用陈旧快照覆盖较新的状态。
+		Interlocked.Increment(ref _strokesVersion);
 		if (!_active)
 		{
 			return;
@@ -787,39 +794,65 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 			{
 				// 单笔追加：每笔独立调用 AppendInkStroke，原生按笔维护偏移，撤销时可单笔移除不重烘焙全层
 				int added = 0;
+				bool appendFailed = false;
 				foreach (Stroke s in e.Added)
 				{
 					if (s is CachedInkStroke cs)
 					{
 						_inkFloatCount = 0;
 						int n = WsDrawInkBridge.AppendStroke(cs, ref _inkBuffer, ref _inkFloatCount);
+						// 只有原生真的追加成功才登记索引：登记了却没进原生，
+						// 后续所有索引都会相对原生整体偏移 → 移除落到错误笔或越界空操作。
 						if (n > 0)
 						{
-							AppendInkStroke(_inkBuffer, _inkFloatCount);
-							_strokeList.Add(cs);
-							_strokeIndexMap[cs] = _strokeList.Count - 1;
-							added += n;
+							if (AppendInkStroke(_inkBuffer, _inkFloatCount))
+							{
+								_strokeList.Add(cs);
+								_strokeIndexMap[cs] = _strokeList.Count - 1;
+								added += n;
+							}
+							else
+							{
+								appendFailed = true;
+							}
 						}
 					}
 				}
 				LastInstances += added;
+				if (appendFailed)
+				{
+					// 有笔没进原生：整层重建一次，让原生与文档重新对齐
+					RebuildInkFull();
+					SyncStrokeIndexMap();
+				}
 			}
 			else if (e.Added.Count == 0 && e.Removed.Count > 0)
 			{
 				// 单笔移除：按索引降序移除，避免后续索引失效；每笔调用一次 RemoveInkStroke（原生 memmove 紧凑）
-				var removedSorted = e.Removed.OfType<CachedInkStroke>()
+				var removedCached = e.Removed.OfType<CachedInkStroke>().ToList();
+				var removedSorted = removedCached
 					.Select(cs => _strokeIndexMap.TryGetValue(cs, out int idx) ? (idx: idx, cs: cs) : (idx: -1, cs: cs))
 					.Where(t => t.idx >= 0)
 					.OrderByDescending(t => t.idx)
 					.ToList();
-				foreach (var (idx, cs) in removedSorted)
+				if (removedSorted.Count != removedCached.Count)
 				{
-					RemoveInkStroke(idx);
-					_strokeList.RemoveAt(idx);
-					_strokeIndexMap.Clear();
-					for (int i = 0; i < _strokeList.Count; i++) _strokeIndexMap[_strokeList[i]] = i;
+					// 索引映射与原生笔迹列表失配（映射里根本没有这笔）：跳过增量删除会让原生墨迹永远留着，
+					// 表现为“已清空当前页笔迹”但画面纹丝不动。退回整层重建，绝不能静默吞掉。
+					RebuildInkFull();
+					SyncStrokeIndexMap();
 				}
-				LastInstances = Math.Max(0, LastInstances - removedSorted.Count);
+				else
+				{
+					foreach (var (idx, cs) in removedSorted)
+					{
+						RemoveInkStroke(idx);
+						_strokeList.RemoveAt(idx);
+						_strokeIndexMap.Clear();
+						for (int i = 0; i < _strokeList.Count; i++) _strokeIndexMap[_strokeList[i]] = i;
+					}
+					LastInstances = Math.Max(0, LastInstances - removedSorted.Count);
+				}
 			}
 			else
 			{
@@ -872,13 +905,11 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 		// 在后台线程快照笔迹并生成实例，避免 O(笔迹数) 的 C# 遍历阻塞 WPF 渲染线程
 		Task.Run(() =>
 		{
-			int snapshotCount = 0;
+			// 快照前的文档版本号：上传前若版本已变（期间又发生过增删），说明本次快照已过期，
+			// 必须回退同步全量重建，绝不能用陈旧快照覆盖较新的状态。
+			long snapshotVersion = Interlocked.Read(ref _strokesVersion);
+			bool aborted = false;
 			AnnotationDocument? doc = _doc ?? c.AnnotationDocument;
-			if (doc != null)
-			{
-				try { snapshotCount = doc.Strokes.Count; }
-				catch { snapshotCount = 0; }
-			}
 
 			float[] localBuf = _inkBuffer.Length > 0 ? new float[_inkBuffer.Length] : new float[4096];
 			int localCount = 0;
@@ -902,7 +933,9 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				}
 				catch
 				{
-					return; // 笔迹集合并发改动，放弃本次后台重建
+					// 笔迹集合并发改动导致枚举失败：不能就此丢弃（否则原生墨迹停在旧状态，
+					// 且 _erasePending 已被消费，没人会再触发重建）。标记中止，稍后回退同步全量重建。
+					aborted = true;
 				}
 			}
 			if (cts.Token.IsCancellationRequested) return;
@@ -914,15 +947,8 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 				{
 					if (cts.Token.IsCancellationRequested || generation != _rebuildGeneration) return;
 
-					// 并发安全：若重建期间有新笔迹提交，回退到同步全量重建，绝不丢笔
-					int currentCount = 0;
-					AnnotationDocument? doc2 = _doc ?? c.AnnotationDocument;
-					if (doc2 != null)
-					{
-						try { currentCount = doc2.Strokes.Count; }
-						catch { currentCount = -1; }
-					}
-					if (currentCount != snapshotCount)
+					// 并发安全：快照期间文档又变过（或后台枚举失败），回退到同步全量重建，绝不丢笔
+					if (aborted || Interlocked.Read(ref _strokesVersion) != snapshotVersion)
 					{
 						RebuildInkFullSync();
 						SyncStrokeIndexMap();
@@ -940,6 +966,10 @@ internal sealed class WsDrawZoomHost : WsDrawCanvasHost
 					{
 						ClearInk();
 					}
+					// 关键：原生已按文档整层重建，托管按笔索引必须同步对齐。
+					// 擦除事务期间 OnStrokesChanged 提前返回、完全不更新索引，全靠这里补上；
+					// 漏掉会导致后续增量 RemoveInkStroke 用陈旧索引 → 越界空操作 → “已清空”但笔迹不消失。
+					SyncStrokeIndexMap();
 					LastRebuildMs = rw.Elapsed.TotalMilliseconds;
 				}, DispatcherPriority.Render);
 			}
