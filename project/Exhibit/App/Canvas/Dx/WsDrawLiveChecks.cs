@@ -40,7 +40,7 @@ internal static class WsDrawLiveChecks
 		{
 			Width = 980,
 			Height = 640,
-			Title = "WSDraw 0.2.0-dev 实时层自检",
+			Title = "WSDraw 0.3.0-dev 实时层自检",
 			Background = Brushes.WhiteSmoke,
 			Topmost = true,
 			WindowStartupLocation = WindowStartupLocation.CenterScreen
@@ -54,7 +54,7 @@ internal static class WsDrawLiveChecks
 			BorderThickness = new Thickness(0, 0, 0, 1),
 			Child = new TextBlock
 			{
-				Text = "WSDraw 0.2.0-dev D4：原生实时层（输入 → 实时胶囊绘制 → 截图验证 / 视图跟随 / 延迟）",
+				Text = "WSDraw 0.3.0-dev D4：原生实时层（输入 → 实时胶囊绘制 → 截图验证 / 视图跟随 / 延迟）",
 				FontSize = 14,
 				Margin = new Thickness(16, 0, 0, 0),
 				VerticalAlignment = VerticalAlignment.Center

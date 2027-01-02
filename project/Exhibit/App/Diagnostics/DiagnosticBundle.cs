@@ -61,7 +61,7 @@ internal static class DiagnosticBundle
 				{
 					Path.Combine(data, "diagnostics", name),
 					Path.Combine(data, "diagnostics", name + ".previous")
-				})).Where(File.Exists))
+				})).Concat(AppLog.RecentFiles(3)).Where(File.Exists))
 				{
 					using FileStream fileStream = new FileStream(item, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
 					if (fileStream.Length > 4000000)

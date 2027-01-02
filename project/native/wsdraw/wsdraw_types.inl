@@ -38,6 +38,9 @@ struct WsdCanvas {
 	HWND hwnd = nullptr;
 	HANDLE thread = nullptr;
 	std::atomic<bool> stop{ false };
+	// 事件驱动：dirty=true 时才渲染；空闲阻塞等待 wakeEvent
+	std::atomic<bool> dirty{ true };
+	HANDLE wakeEvent = nullptr;
 	std::atomic<bool> ready{ false };
 	std::atomic<bool> failed{ false };
 	std::atomic<int> pendingW{ 0 };
@@ -56,6 +59,11 @@ struct WsdCanvas {
 	bool sceneDirty = false;
 	int sceneFlags = 0;
 	unsigned scenePaperArgb = 0xFFFFFFFFu;
+	// 渲染线程实际生效的场景/背景状态（供宿主校验同步是否真正落地）
+	std::atomic<int> renderedSceneMode{ 0 };
+	std::atomic<int> renderedSceneFlags{ 0 };
+	std::atomic<int> renderedBgW{ 0 };
+	std::atomic<int> renderedBgH{ 0 };
 	float scenePaper[24] = {};
 	float sceneImage[24] = {};
 	float view[6] = { 1.f, 0.f, 0.f, 1.f, 0.f, 0.f };
@@ -85,6 +93,9 @@ struct WsdCanvas {
 	double inT0 = 0;
 	bool mouseDown = false;
 	float mouseLastX = 0, mouseLastY = 0;
+	// 移动工具：同一原生画布直接处理单指针拖动；双指与滚轮仍走既有手势路径。
+	// 工具切换只改此标志，不隐藏/重建画布，避免托管与原生画面交接闪屏。
+	std::atomic<bool> navigationMode{ false };
 	WsdPtrState ptrs[32];
 	int ptrCount = 0;
 	std::atomic<long long> stDown{ 0 }, stMove{ 0 }, stUp{ 0 }, stCancel{ 0 }, stHist{ 0 };
@@ -94,6 +105,12 @@ struct WsdCanvas {
 	std::mutex liveMtx;
 	std::vector<float> live;
 	unsigned long long liveVersion = 0;
+	// 实时层增量更新：changedFloat 是首个变化实例的 float 偏移；old/newBox 为页面坐标脏区。
+	bool liveIncremental = false;
+	size_t liveChangedFloat = 0;
+	bool liveDeltaValid = false;
+	float liveOldBox[4] = {};
+	float liveNewBox[4] = {};
 	bool liveStyleSet = false;
 	std::atomic<bool> liveEnabled{ true };       // non-ink tools (eraser) disable live drawing
 	float liveColor[4] = { 0.10f, 0.12f, 0.16f, 1.0f };
@@ -109,8 +126,14 @@ struct WsdCanvas {
 	std::atomic<double> liveLatArrLast{ 0 }, liveLatArrMax{ 0 };
 	std::atomic<long long> liveFrames{ 0 };
 	std::mutex trMtx;
+	std::atomic<bool> traceEnabled{ false };       // 默认关闭诊断分配；ResetStats/自检显式开启
 	std::vector<float> tr; // 每帧 4 float：latArr, latSample, frameGap, liveInstances（调试/自检用）
-	std::vector<float> trIn; // 每次 LiveInput 5 float：type, kind, pid, liveInstances, pendingArrMs
+	std::vector<float> trIn; // 每次 LiveInput 6 float：type, kind, pid, liveInstances, pendingArrMs, version
+
+	// 原生窗口收到输入后直接通知托管层排空队列（仍为 UI 线程），避免等下一次 WPF Rendering。
+	typedef void(__stdcall* InputCallback)(void* user);
+	InputCallback inputCallback = nullptr;
+	void* inputUser = nullptr;
 
 	// ---- 触摸追踪与两指手势（UI 线程；view 修改在 mtx 下）----
 	struct TouchPt { unsigned id = 0; bool down = false; float x = 0, y = 0; int pane = -1; };
@@ -161,11 +184,77 @@ struct WsdCanvas {
 	// 统计
 	std::atomic<double> fps{ 0 }, avgMs{ 0 }, maxGapMs{ 0 };
 	std::atomic<long long> frames{ 0 };
+	std::atomic<long long> skippedFrames{ 0 };
+	std::atomic<long long> presentRects{ 0 };
+	std::atomic<long long> presentPixels{ 0 };
+	std::atomic<long long> liveUploadFloats{ 0 };
 	// 视图/背景同步到渲染线程
 	float rView[6] = { 1.f, 0.f, 0.f, 1.f, 0.f, 0.f };
+
+	// ---- 适配器能力（InitDevice 填充，wsd_get_caps 对外查询）----
+	int capsIsHardware = 0;
+	unsigned long long capsDedicatedVideoMB = 0;
+	unsigned long long capsDedicatedSystemMB = 0;
+	unsigned long long capsSharedSystemMB = 0;
+
+	// ---- 已提交墨迹按笔迹偏移追踪（撤销/擦除的单笔移除增量，避免整层重烘焙）----
+	struct InkStrokeRef { unsigned long long startFloat = 0; unsigned long long floatCount = 0; };
+	std::vector<InkStrokeRef> inkStrokes;
 };
 
 static WsdCanvas* g_last = nullptr;
+static int g_forceWarp = 0; // 自检专用：强制 WARP 模拟无硬件路径
+
+// 标记画布状态有变化并唤醒渲染线程（置位 + SetEvent，非阻塞；任意线程可调用）
+static void WsdWake(WsdCanvas* c) {
+	if (!c) return;
+	c->dirty.store(true, std::memory_order_release);
+	if (c->wakeEvent) SetEvent(c->wakeEvent);
+}
+
+static void WsdBoxReset(float* b) {
+	b[0] = b[1] = 1e30f; b[2] = b[3] = -1e30f;
+}
+static bool WsdBoxValid(const float* b) { return b[0] <= b[2] && b[1] <= b[3]; }
+static void WsdBoxUnion(float* dst, const float* src) {
+	if (!WsdBoxValid(src)) return;
+	dst[0] = dst[0] < src[0] ? dst[0] : src[0];
+	dst[1] = dst[1] < src[1] ? dst[1] : src[1];
+	dst[2] = dst[2] > src[2] ? dst[2] : src[2];
+	dst[3] = dst[3] > src[3] ? dst[3] : src[3];
+}
+static void WsdBoxInstances(float* box, const float* p, int first, int count) {
+	WsdBoxReset(box);
+	if (!p || count <= 0) return;
+	for (int i = first; i < first + count; ++i) {
+		const float* v = p + (size_t)i * 10;
+		float r = v[4] > v[5] ? v[4] : v[5];
+		float x0 = v[0] < v[2] ? v[0] : v[2];
+		float x1 = v[0] > v[2] ? v[0] : v[2];
+		float y0 = v[1] < v[3] ? v[1] : v[3];
+		float y1 = v[1] > v[3] ? v[1] : v[3];
+		float one[4] = { x0 - r, y0 - r, x1 + r, y1 + r };
+		WsdBoxUnion(box, one);
+	}
+}
+// 记录一次实时层替换/追加的旧、新脏区；一帧内多次更新会并集合并。
+static void WsdLiveMark(WsdCanvas* c, int firstChanged, int oldCount, const float* oldData, int newCount, const float* newData, bool incremental) {
+	firstChanged = firstChanged < 0 ? 0 : firstChanged;
+	float oldBox[4], newBox[4];
+	WsdBoxInstances(oldBox, oldData, firstChanged, oldCount > firstChanged ? oldCount - firstChanged : 0);
+	WsdBoxInstances(newBox, newData, firstChanged, newCount > firstChanged ? newCount - firstChanged : 0);
+	if (!c->liveDeltaValid) {
+		WsdBoxReset(c->liveOldBox); WsdBoxReset(c->liveNewBox); c->liveDeltaValid = true;
+		c->liveChangedFloat = (size_t)firstChanged * 10;
+		c->liveIncremental = incremental;
+	} else {
+		size_t nf = (size_t)firstChanged * 10;
+		if (nf < c->liveChangedFloat) c->liveChangedFloat = nf;
+		c->liveIncremental = c->liveIncremental && incremental;
+	}
+	WsdBoxUnion(c->liveOldBox, oldBox);
+	WsdBoxUnion(c->liveNewBox, newBox);
+}
 
 // 对外句柄统一用子窗口 HWND；WsdCanvas* 挂在 GWLP_USERDATA。
 static WsdCanvas* FromHandle(void* h) {

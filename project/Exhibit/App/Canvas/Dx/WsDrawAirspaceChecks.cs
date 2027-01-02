@@ -79,7 +79,7 @@ internal static class WsDrawAirspaceChecks
 			Left = 120,
 			Top = 120,
 			WindowStartupLocation = WindowStartupLocation.Manual,
-			Title = "WSDraw 0.2.0-dev 空气域自检",
+			Title = "WSDraw 0.3.0-dev 空气域自检",
 			Background = Brushes.WhiteSmoke,
 			Topmost = true
 		};

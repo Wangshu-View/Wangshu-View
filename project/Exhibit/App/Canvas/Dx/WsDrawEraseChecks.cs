@@ -45,6 +45,10 @@ internal static class WsDrawEraseChecks
 		int greenDraw = -1, greenBase = -1, greenGhost = -1, greenClear = -1;
 		int strokesBeforeClear = -1;
 		bool clearOk = false;
+		int liveEraseBefore = -1, liveEraseMid = -1;
+		double fastRadius = -1;
+		bool liveEraseMidOk = false;
+		bool speedEraserOk = false;
 		bool activeBefore = false, activeAfterEraser = false;
 		MainWindow? window = null;
 		try
@@ -166,10 +170,65 @@ internal static class WsDrawEraseChecks
 				SavePng(shot.data, shot.w, shot.h, Path.ChangeExtension(reportPath, null) + "_after_clear.png");
 			}
 			int strokesAfterClear = liveDoc.Strokes.Count;
+
+			// 5) 擦除过程即时可见 + 速度橡皮：再画两笔，快速拖动橡皮，不抬手就截帧应看到墨迹已减少，且半径随速度变大
+			window.Surface.SelectAnnotationTool(AnnotationTool.Pen, new BrushSettings(BrushKind.Hard, Colors.Lime, 6.0));
+			await Task.Delay(600);
+			await InjectStrokeAsync(260, 140, 560, 300, 8);
+			await Task.Delay(200);
+			await InjectStrokeAsync(300, 330, 520, 180, 8);
+			await Task.Delay(400);
+			window.Surface.SelectAnnotationTool(AnnotationTool.Eraser);
+			await Task.Delay(600);
+			{
+				var shot = await CaptureAsync();
+				liveEraseBefore = CountGreen(shot.data);
+			}
+			{
+				IntPtr dev = WsDrawSyntheticInput.CreatePenDevice();
+				if (dev == IntPtr.Zero)
+				{
+					throw new InvalidOperationException("CreatePenDevice 失败 errno=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+				}
+				uint pid = 0x7902;
+				// 在笔迹上方快速划动（每帧一小步 + 短间隔，速度窗口内速度高 → 速度橡皮应放大半径）
+				int x0 = 300, y0 = 230, x1 = 560, y1 = 230;
+				bool ok = WsDrawSyntheticInput.InjectPen(dev, pid, WsDrawSyntheticInput.DownFlags, ox + x0, oy + y0, 512);
+				for (int i = 1; ok && i <= 8; i++)
+				{
+					await Task.Delay(16);
+					int x = x0 + (x1 - x0) * i / 8;
+					ok = WsDrawSyntheticInput.InjectPen(dev, pid, WsDrawSyntheticInput.MoveFlags, ox + x, oy + y0, 512);
+				}
+				await Task.Delay(50);
+				if (ok)
+				{
+					// 尚未抬笔：实时截帧必须已经看到墨迹被擦掉一部分
+					var mid = await CaptureAsync();
+					liveEraseMid = CountGreen(mid.data);
+					FieldInfo? rf = typeof(WsDrawZoomHost).GetField("_eraseRadiusDip", BindingFlags.NonPublic | BindingFlags.Instance);
+					fastRadius = rf != null ? (double)rf.GetValue(host)! : -1;
+					bool okUp = WsDrawSyntheticInput.InjectPen(dev, pid, WsDrawSyntheticInput.UpFlags, ox + x1, oy + y1, 512);
+					if (!okUp)
+					{
+						throw new InvalidOperationException("注入抬笔失败");
+					}
+				}
+				WsDrawSyntheticInput.Destroy(dev);
+				if (!ok)
+				{
+					throw new InvalidOperationException("注入失败 errno=" + System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+				}
+			}
+			await Task.Delay(300);
+			liveEraseMidOk = liveEraseBefore > 200 && liveEraseMid >= 0 && liveEraseMid < liveEraseBefore - Math.Max(30, liveEraseBefore / 20);
+			speedEraserOk = fastRadius > 27.0;
+
 			pass = activeBefore && activeAfterEraser && strokesAfterDraw == 2 && greenDraw > 200
 				&& Math.Abs(greenGhost - greenBase) <= Math.Max(30, greenBase / 50)
-				&& clearOk && strokesBeforeClear == 2 && strokesAfterClear == 0 && greenClear < 30;
-			log.Append($"strokesAfterDraw={strokesAfterDraw} greenDraw={greenDraw} greenBase={greenBase} greenGhost={greenGhost} clearOk={clearOk} strokesBeforeClear={strokesBeforeClear} strokesAfterClear={strokesAfterClear} greenClear={greenClear}");
+				&& clearOk && strokesBeforeClear == 2 && strokesAfterClear == 0 && greenClear < 30
+				&& liveEraseMidOk && speedEraserOk;
+			log.Append($"strokesAfterDraw={strokesAfterDraw} greenDraw={greenDraw} greenBase={greenBase} greenGhost={greenGhost} clearOk={clearOk} strokesBeforeClear={strokesBeforeClear} strokesAfterClear={strokesAfterClear} greenClear={greenClear} liveEraseBefore={liveEraseBefore} liveEraseMid={liveEraseMid} liveEraseMidOk={liveEraseMidOk} fastRadius={fastRadius:0.0} speedEraserOk={speedEraserOk}");
 		}
 		catch (Exception ex)
 		{

@@ -123,7 +123,7 @@ internal static class WsDrawInputChecks
 		{
 			Width = 980,
 			Height = 620,
-			Title = "WSDraw 0.2.0-dev 输入自检",
+			Title = "WSDraw 0.3.0-dev 输入自检",
 			Background = Brushes.WhiteSmoke,
 			Topmost = true,
 			WindowStartupLocation = WindowStartupLocation.CenterScreen
@@ -137,7 +137,7 @@ internal static class WsDrawInputChecks
 			BorderThickness = new Thickness(0, 0, 0, 1),
 			Child = new TextBlock
 			{
-				Text = "WSDraw 0.2.0-dev D4：原生输入捕获（鼠标 PostMessage / 触摸·笔 合成注入）",
+				Text = "WSDraw 0.3.0-dev D4：原生输入捕获（鼠标 PostMessage / 触摸·笔 合成注入）",
 				FontSize = 14,
 				Margin = new Thickness(16, 0, 0, 0),
 				VerticalAlignment = VerticalAlignment.Center

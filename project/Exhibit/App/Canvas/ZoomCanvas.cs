@@ -268,6 +268,12 @@ public sealed class ZoomCanvas : FrameworkElement
 			_touches.Clear();
 			_liveInk.RenderOpen().Close();
 			_eraserCursor.RenderOpen().Close();
+			// 一批宿主墨迹层（WPF 位图/GPU 层）：DX 接管期间不显示托管画布，避免旧烘焙内容与新画布叠成两套墨迹
+			_inkLayer.Attach(null, new Rect(0.0, 0.0, _page.Width, _page.Height));
+			if (!_inkLayer.IsGpuBacked)
+			{
+				_inkLayer.Flush();
+			}
 		}
 		else
 		{
@@ -603,6 +609,7 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private void SyncInkGpuLive()
 	{
+		// 实时笔迹由 WPF 矢量实时层 _liveInk 承担（与原默认引擎一致），不走这里。
 		if (_inkLayer is InkGpuLayer gpu)
 		{
 			gpu.SetLiveFromBuilder(_inkBuilder);
@@ -739,6 +746,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnMouseWheel(MouseWheelEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return;
+		}
 		CancelAnnotationInput();
 		View.ZoomAt(ToCore(((MouseEventArgs)e).GetPosition((IInputElement)(object)this)), Math.Pow(1.15, (double)e.Delta / 120.0));
 		Changed();
@@ -855,6 +867,10 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnLostTouchCapture(TouchEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			return;
+		}
 		if (_palmSuppressed.Remove(e.TouchDevice.Id))
 		{
 			return;
@@ -1608,6 +1624,12 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkMouseDown(MouseButtonEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			// DX 画布接管期间输入与绘制/擦除全部归原生画布，托管旧墨迹层不得再落笔（否则两套墨迹并存）
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (_annotationDocument == null || !InkInputEnabled || Tool == AnnotationTool.Move)
 		{
 			return false;
@@ -1637,6 +1659,10 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkMouseMove(MouseEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			return true;
+		}
 		if (_inkSource != PointerSource.Mouse)
 		{
 			if (e.StylusDevice != null)
@@ -1665,6 +1691,10 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkMouseUp(MouseButtonEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			return true;
+		}
 		bool flag = _inkSource != PointerSource.Mouse || ((MouseEventArgs)e).StylusDevice != null;
 		if (!flag)
 		{
@@ -1693,6 +1723,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkTouchDown(TouchEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (_annotationDocument == null || !InkInputEnabled || Tool == AnnotationTool.Move)
 		{
 			return false;
@@ -1777,6 +1812,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkTouchMove(TouchEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (_palmSuppressed.Contains(e.TouchDevice.Id))
 		{
 			((RoutedEventArgs)e).Handled = true;
@@ -1883,6 +1923,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	private bool HandleInkTouchUp(TouchEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return true;
+		}
 		if (_palmSuppressed.Remove(e.TouchDevice.Id))
 		{
 			e.TouchDevice.Capture((IInputElement)null);
@@ -1935,6 +1980,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnPreviewStylusDown(StylusDownEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return;
+		}
 		if ((int)((StylusEventArgs)e).StylusDevice.TabletDevice.Type == 1 || _annotationDocument == null || !InkInputEnabled)
 		{
 			return;
@@ -1961,6 +2011,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnPreviewStylusMove(StylusEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return;
+		}
 		if (_capturedPen == e.StylusDevice)
 		{
 			StylusPointCollection stylusPoints = e.GetStylusPoints((IInputElement)(object)this);
@@ -1982,6 +2037,11 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnPreviewStylusUp(StylusEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			((RoutedEventArgs)e).Handled = true;
+			return;
+		}
 		if (_capturedPen == e.StylusDevice)
 		{
 			OnPreviewStylusMove(e);
@@ -1994,6 +2054,10 @@ public sealed class ZoomCanvas : FrameworkElement
 
 	protected override void OnLostStylusCapture(StylusEventArgs e)
 	{
+		if (_dxOverlayActive)
+		{
+			return;
+		}
 		if (!_resettingInk && _capturedPen == e.StylusDevice)
 		{
 			CancelAnnotationInput();

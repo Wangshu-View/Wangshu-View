@@ -215,6 +215,25 @@ public partial class App : Application
 			}));
 			return;
 		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-warpcheck")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawWarpChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
 		if (args != null && args.Length == 2 && args[0] == "--wsdraw-livemode")
 		{
 			string wsReport = args[1];
@@ -243,6 +262,85 @@ public partial class App : Application
 				try
 				{
 					Environment.ExitCode = await WsDrawEraseChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-scenewatch")
+		{
+			string wsReport = args[1];
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawSceneWatchChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-margin")
+		{
+			string wsReport = args[1];
+			try { System.IO.File.WriteAllText(wsReport, "started", Encoding.UTF8); } catch (Exception we) { System.IO.File.WriteAllText(wsReport + ".err", "flush-fail:" + we.Message, Encoding.UTF8); }
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawMarginChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-movecheck")
+		{
+			string wsReport = args[1];
+			try { System.IO.File.WriteAllText(wsReport, "started", Encoding.UTF8); } catch { }
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawMoveChecks.RunAsync(wsReport);
+				}
+				catch (Exception wsEx)
+				{
+					try { System.IO.File.WriteAllText(wsReport, "ERR:" + wsEx.ToString()); } catch { }
+					Environment.ExitCode = 1;
+				}
+				Shutdown();
+			}));
+			return;
+		}
+		if (args != null && args.Length == 2 && args[0] == "--wsdraw-docswap")
+		{
+			string wsReport = args[1];
+			try { System.IO.File.WriteAllText(wsReport, "started", Encoding.UTF8); } catch { }
+			ShutdownMode = (ShutdownMode)2;
+			Dispatcher.BeginInvoke((DispatcherPriority)2, (Delegate)(Action)(async () =>
+			{
+				try
+				{
+					Environment.ExitCode = await WsDrawDocSwapChecks.RunAsync(wsReport);
 				}
 				catch (Exception wsEx)
 				{

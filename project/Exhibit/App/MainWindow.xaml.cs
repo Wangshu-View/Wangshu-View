@@ -1,4 +1,4 @@
-﻿using Canvas = System.Windows.Controls.Canvas;
+using Canvas = System.Windows.Controls.Canvas;
 using System;
 using System.Buffers;
 using System.CodeDom.Compiler;
@@ -130,6 +130,10 @@ public partial class MainWindow : Window, IComponentConnector
 	private bool _eraserHoldRenderAttached;
 
 	private bool _suppressEraserClick;
+
+	private Point _eraserHoldOrigin;
+
+	private const double EraserHoldMoveTolerance = 18.0;
 
 	private DispatcherTimer? _eraserHoldHideTimer;
 
@@ -582,9 +586,6 @@ public partial class MainWindow : Window, IComponentConnector
 			touch.Up();
 			check(page.IsMarked && !((UIElement)rail).IsVisible, "多选模式左滑只勾选当前照片");
 			Begin();
-			Move(32.0, 0.0);
-			touch.Up();
-			Begin();
 			Move(4.0, 32.0);
 			touch.Up();
 			check(!((UIElement)rail).IsVisible && page.IsMarked, "纵向拖动不会触发横滑操作");
@@ -619,8 +620,6 @@ public partial class MainWindow : Window, IComponentConnector
 			IL_1278:
 			check((byte)arg2 != 0, "右相册向右揭开卡片，操作显示于左侧");
 			rightView.DismissPhotoActions();
-			diagnosticTouch2.Up();
-			diagnosticTouch2.Up();
 			Album.ToggleMulti();
 			diagnosticTouch2.Down(val11);
 			diagnosticTouch2.Move(val11 + new Vector(32.0, 0.0));
@@ -1274,11 +1273,14 @@ public partial class MainWindow : Window, IComponentConnector
 		{
 			if (((MouseEventArgs)e).StylusDevice == null)
 			{
-				BeginEraserHold();
+				BeginEraserHold(e.GetPosition(EraserButton));
 			}
 		};
-		EraserButton.PreviewTouchDown += (object? _, TouchEventArgs e) => BeginEraserHold();
-		EraserButton.PreviewStylusDown += (object? _, StylusDownEventArgs e) => BeginEraserHold();
+		EraserButton.PreviewTouchDown += (object? _, TouchEventArgs e) => BeginEraserHold(e.GetTouchPoint(EraserButton).Position);
+		EraserButton.PreviewStylusDown += (object? _, StylusDownEventArgs e) => BeginEraserHold(e.GetPosition(EraserButton));
+		EraserButton.PreviewMouseMove += (object? _, MouseEventArgs e) => TrackEraserHold(e.GetPosition(EraserButton));
+		EraserButton.PreviewTouchMove += (object? _, TouchEventArgs e) => TrackEraserHold(e.GetTouchPoint(EraserButton).Position);
+		EraserButton.PreviewStylusMove += (object? _, StylusEventArgs e) => TrackEraserHold(e.GetPosition(EraserButton));
 		EraserButton.PreviewMouseLeftButtonUp += (object? _, MouseButtonEventArgs e) => EndEraserHold();
 		EraserButton.PreviewTouchUp += (object? _, TouchEventArgs e) => EndEraserHold();
 		EraserButton.PreviewStylusUp += (object? _, StylusEventArgs e) => EndEraserHold();
@@ -1289,6 +1291,11 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void BeginEraserHold()
 	{
+		BeginEraserHold(new Point(0.0, 0.0));
+	}
+
+	private void BeginEraserHold(Point origin)
+	{
 		if (_eraserHoldActive || !EraserButton.IsEnabled)
 		{
 			return;
@@ -1297,6 +1304,7 @@ public partial class MainWindow : Window, IComponentConnector
 		_eraserHoldActive = true;
 		_eraserHoldCompleted = false;
 		_suppressEraserClick = false;
+		_eraserHoldOrigin = origin;
 		_eraserHoldStarted = Stopwatch.GetTimestamp();
 		EraserHoldRing.Progress = 0.0;
 		EraserHoldRing.Rotation = 0.0;
@@ -1306,6 +1314,39 @@ public partial class MainWindow : Window, IComponentConnector
 			_eraserHoldRenderAttached = true;
 			CompositionTarget.Rendering += EraserHoldRender;
 		}
+	}
+
+	/// <summary>按住期间手指/鼠标移动超过容差即取消长按清空（防误触、也允许按住后划走当普通按压处理）。</summary>
+	private void TrackEraserHold(Point current)
+	{
+		if (!_eraserHoldActive || _eraserHoldCompleted)
+		{
+			return;
+		}
+		double dx = current.X - _eraserHoldOrigin.X;
+		double dy = current.Y - _eraserHoldOrigin.Y;
+		if (dx * dx + dy * dy > EraserHoldMoveTolerance * EraserHoldMoveTolerance)
+		{
+			CancelEraserHold();
+		}
+	}
+
+	private void CancelEraserHold()
+	{
+		if (!_eraserHoldActive)
+		{
+			return;
+		}
+		_eraserHoldActive = false;
+		if (_eraserHoldRenderAttached)
+		{
+			_eraserHoldRenderAttached = false;
+			CompositionTarget.Rendering -= EraserHoldRender;
+		}
+		EraserHoldRing.Visibility = Visibility.Collapsed;
+		EraserHoldRing.Progress = 0.0;
+		EraserHoldRing.Rotation = 0.0;
+		_suppressEraserClick = true;
 	}
 
 	private void EraserHoldRender(object? sender, EventArgs e)
@@ -1335,6 +1376,7 @@ public partial class MainWindow : Window, IComponentConnector
 		EraserHoldRing.Rotation = 0.0;
 		bool cleared = ActiveSurface.ClearAnnotationStrokes();
 		_suppressEraserClick = true;
+		AppLog.Info("eraser", "long-press clear strokes cleared=" + cleared);
 		Status.Text = cleared ? "已清空当前页笔迹 · 可撤销" : "当前页没有可清空的笔迹";
 	}
 
@@ -1739,6 +1781,7 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void ApplyAnnotationTool(AnnotationTool tool, BrushSettings? settings = null)
 	{
+		Surface.SelectAnnotationTool(tool, settings);
 	}
 
 	private async Task AttachAnnotationsAsync(PageDocument document)
@@ -1747,9 +1790,18 @@ public partial class MainWindow : Window, IComponentConnector
 		bool processed = document.ShowProcessed;
 		CanvasPage page = (processed ? (document.ProcessedPage ?? document.Page) : document.Page);
 		string path = ((document.SourcePath == null) ? null : document.DisplayPath);
+		// 批注跟着照片走：原图与处理图共享同一份批注文档（增强不改变像素尺寸时坐标一一对应）。
+		// 页面尺寸不同（裁剪/校正类处理）时坐标无法对应，退回按显示版本分开存储。
+		string inkSource = document.SourcePath ?? path;
+		if (processed && document.ProcessedPage != null && document.Page != null &&
+			(document.ProcessedPage.Width != document.Page.Width || document.ProcessedPage.Height != document.Page.Height ||
+			 document.ProcessedPage.PixelWidth != document.Page.PixelWidth || document.ProcessedPage.PixelHeight != document.Page.PixelHeight))
+		{
+			inkSource = path;
+		}
 		try
 		{
-			AnnotationDocument annotationDocument = await _annotationStore.OpenAsync(document.ScanRoot, path, page);
+			AnnotationDocument annotationDocument = await _annotationStore.OpenAsync(document.ScanRoot, inkSource, page);
 			if (request == _annotationRequest && !_closingCamera && _photoMode && _activePage == document && document.ShowProcessed == processed && document.DisplayPath == path)
 			{
 				Surface.SetAnnotationDocument(annotationDocument);
@@ -1809,10 +1861,15 @@ public partial class MainWindow : Window, IComponentConnector
 
 	private void SelectPen(object sender, RoutedEventArgs e)
 	{
-		ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings with
+		// 首次点击：从其它工具切到批注（保留当前笔刷/颜色/粗细，不再强制重置为软笔），只切工具；
+		// 已是批注时再次点击：展开/收起笔刷设置面板。
+		if (Surface.Tool != AnnotationTool.Pen)
 		{
-			Kind = BrushKind.Soft
-		});
+			AnnotationPopup.IsOpen = false;
+			ApplyAnnotationTool(AnnotationTool.Pen, Surface.InkSettings);
+			Status.Text = string.Empty;
+			return;
+		}
 		AnnotationPopup.IsOpen = !AnnotationPopup.IsOpen;
 		Status.Text = string.Empty;
 	}
@@ -1824,8 +1881,11 @@ public partial class MainWindow : Window, IComponentConnector
 			_suppressEraserClick = false;
 			return;
 		}
+		AnnotationPopup.IsOpen = false;
 		ApplyAnnotationTool(AnnotationTool.Eraser);
-		Status.Text = "橡皮 · 慢擦小，快擦大 · 长按 0.75 秒清空当前笔迹";
+		Status.Text = SpeedEraserSettings.Current.Enabled
+			? "橡皮 · 慢擦小，快擦大 · 长按 0.75 秒清空当前笔迹"
+			: "橡皮 · 固定大小 · 长按 0.75 秒清空当前笔迹";
 	}
 
 	private void ChooseInkBrush(object sender, RoutedEventArgs e)
@@ -3411,7 +3471,7 @@ public partial class MainWindow : Window, IComponentConnector
 			long regionBefore = Surface.InkLayer.RegionBakes;
 			loadDoc.Undo();
 			Surface.InkLayer.Flush();
-			Check(Surface.InkLayer.RegionBakes == regionBefore + 1 && Surface.InkLayer.FullBakes == fullBefore, "撤销只按脏矩形重烘焙受影响区域");
+		Check(Surface.InkLayer.RegionBakes == regionBefore + 1 && Surface.InkLayer.FullBakes == fullBefore, "撤销只按脏矩形重烘焙受影响区域");
 			long zoomFullBefore = Surface.InkLayer.FullBakes;
 			Surface.Zoom(1.05);
 			await Task.Delay(280);
@@ -7681,6 +7741,20 @@ public partial class MainWindow : Window, IComponentConnector
 
 	internal bool DxOverlayActiveForTest => _dxZoom?.IsActive == true;
 
+	/// <summary>设置页“性能”检测读取的实时计数器（相机交付、DX 渲染统计与硬件加速状态）。</summary>
+	internal PerformanceCounters GetPerformanceCounters()
+	{
+		return new PerformanceCounters(
+			_camera.Received,
+			_presenter?.Presented ?? 0L,
+			_presenter?.BusySkipped ?? 0L,
+			_presenter?.UploadMilliseconds ?? 0.0,
+			_presenter?.Enabled == true,
+			_dxZoom?.IsActive == true,
+			_dxZoom?.IsActive == true ? _dxZoom.GetStats() : null,
+			WsDrawCanvasHost.IsHardwareAvailable);
+	}
+
 	internal bool DxPopupActiveForTest => _dxPopup?.IsActive == true;
 
 	internal WsDrawAirspacePopup? DxPopupForTest => _dxPopup;
@@ -8161,11 +8235,14 @@ public partial class MainWindow : Window, IComponentConnector
 	{
 		CancelTimedShutter();
 		CloseFlyouts();
+		long settingsOpenStart = Stopwatch.GetTimestamp();
 		SettingsWindow settingsWindow = new SettingsWindow();
 		((Window)settingsWindow).Owner = (Window)(object)this;
 		SettingsWindow settingsWindow2 = settingsWindow;
 		AttachCameraPanel(settingsWindow2.CameraDefaults);
+		AppLog.Info("settings", $"window built {Stopwatch.GetElapsedTime(settingsOpenStart).TotalMilliseconds:0.0}ms");
 		((Window)settingsWindow2).ShowDialog();
+		AppLog.Info("settings", $"closed after {Stopwatch.GetElapsedTime(settingsOpenStart).TotalMilliseconds:0.0}ms");
 		settingsWindow2.CameraDefaults.FlushParameters();
 		_cameraPanels.Remove(settingsWindow2.CameraDefaults);
 		RefreshPresetLabel();

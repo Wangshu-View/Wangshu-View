@@ -31,7 +31,7 @@ internal static class WsDrawChecks
 		{
 			Width = 1280,
 			Height = 800,
-			Title = "WSDraw 0.2.0-dev 引擎自检",
+			Title = "WSDraw 0.3.0-dev 引擎自检",
 			Background = Brushes.WhiteSmoke,
 			WindowStartupLocation = WindowStartupLocation.CenterScreen
 		};
@@ -44,7 +44,7 @@ internal static class WsDrawChecks
 			BorderThickness = new Thickness(0, 0, 0, 1),
 			Child = new TextBlock
 			{
-				Text = "WSDraw 0.2.0-dev 阶段②：独立 DX 画布 + 背景 / 视图 / 已提交墨迹（Hard·Soft·圆点 / 吞吐 / 增量追加）",
+				Text = "WSDraw 0.3.0-dev 阶段②：独立 DX 画布 + 背景 / 视图 / 已提交墨迹（Hard·Soft·圆点 / 吞吐 / 增量追加）",
 				FontSize = 14,
 				Margin = new Thickness(16, 0, 0, 0),
 				VerticalAlignment = VerticalAlignment.Center

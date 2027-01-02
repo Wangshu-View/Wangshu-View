@@ -5,10 +5,11 @@ extern "C" {
 
 __declspec(dllexport) const char* __stdcall wsd_engine_name() { return "WSDraw"; }
 __declspec(dllexport) unsigned __stdcall wsd_last_error() { return g_lastErr; }
-__declspec(dllexport) const char* __stdcall wsd_engine_version() { return "0.2.0-dev"; }
+__declspec(dllexport) const char* __stdcall wsd_engine_version() { return "0.3.0-dev"; }
 
-// 检测是否有可用硬件适配器（非 Microsoft Basic Render Driver）
+// 检测是否有可用硬件适配器（非 Microsoft Basic Render Driver）；强制 WARP（自检）时视为无硬件
 __declspec(dllexport) int __stdcall wsd_available() {
+	if (g_forceWarp) return 0;
 	ComPtr<IDXGIFactory2> f;
 	if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&f)))) return 0;
 	for (UINT i = 0;; i++) {
@@ -18,6 +19,33 @@ __declspec(dllexport) int __stdcall wsd_available() {
 		if (d.VendorId != 0x1414) return 1;
 	}
 	return 0;
+}
+
+// 查询首选硬件适配器的能力（无需画布句柄，供托管选型预查询）：
+// out[0]=是否硬件(1/0) out[1]=专用显存MB out[2]=专用系统内存MB out[3]=共享系统内存MB out[4]=是否强制WARP(1/0)
+// 无任何适配器时返回 0。
+__declspec(dllexport) int __stdcall wsd_adapter_info(double* out, int count) {
+	if (!out || count < 5) return 0;
+	out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 0; out[4] = 0;
+	ComPtr<IDXGIFactory2> f;
+	if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&f)))) return 0;
+	for (UINT i = 0;; i++) {
+		ComPtr<IDXGIAdapter1> a;
+		if (f->EnumAdapters1(i, &a) == DXGI_ERROR_NOT_FOUND) break;
+		DXGI_ADAPTER_DESC1 d; a->GetDesc1(&d);
+		if (d.VendorId == 0x1414) continue;
+		out[0] = 1;
+		out[1] = (double)(d.DedicatedVideoMemory / (1024ull * 1024ull));
+		out[2] = (double)(d.DedicatedSystemMemory / (1024ull * 1024ull));
+		out[3] = (double)(d.SharedSystemMemory / (1024ull * 1024ull));
+		return 1;
+	}
+	return 0;
+}
+
+// 强制 WARP（自检模拟"无硬件"路径：选型应回退 Draw3，且不残留 WSDraw 子窗口）
+__declspec(dllexport) void __stdcall wsd_force_warp(int on) {
+	g_forceWarp = on ? 1 : 0;
 }
 
 __declspec(dllexport) void* __stdcall wsd_create(HWND parent, int x, int y, int w, int h) {
@@ -34,6 +62,7 @@ __declspec(dllexport) void* __stdcall wsd_create(HWND parent, int x, int y, int 
 	}
 	WsdCanvas* c = new WsdCanvas();
 	c->inRing.assign((size_t)kInCap * kInStride, 0.0f);
+	c->wakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 	c->inT0 = NowMs();
 	c->pendingW = w; c->pendingH = h;
 	c->hwnd = CreateWindowExW(0, kWsdWndClass, L"", WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
@@ -47,7 +76,21 @@ __declspec(dllexport) void* __stdcall wsd_create(HWND parent, int x, int y, int 
 __declspec(dllexport) int __stdcall wsd_start(void* handle) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return 0;
+	// 重启渲染线程时沿用窗口当前客户区尺寸（此前会把尺寸退回创建时的 800x600）
+	if (c->pendingW.load() <= 0 || c->pendingH.load() <= 0) {
+		RECT rc = {};
+		if (c->hwnd && GetClientRect(c->hwnd, &rc) && rc.right > rc.left && rc.bottom > rc.top) {
+			c->pendingW = rc.right - rc.left;
+			c->pendingH = rc.bottom - rc.top;
+		}
+	}
 	c->stop = false; c->ready = false; c->failed = false;
+	// 新渲染线程的渲染侧状态从零开始，清掉上一线程的生效标记，供看门狗/场景重传正确判定
+	c->renderedSceneMode = 0;
+	c->renderedSceneFlags = 0;
+	c->renderedBgW = 0;
+	c->renderedBgH = 0;
+	c->dirty = true;
 	c->thread = CreateThread(nullptr, 0, RenderThreadProc, c, 0, nullptr);
 	return c->thread ? 1 : 0;
 }
@@ -56,6 +99,7 @@ __declspec(dllexport) void __stdcall wsd_stop(void* handle) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
 	c->stop = true;
+	WsdWake(c);
 	if (c->thread) {
 		WaitForSingleObject(c->thread, 5000);
 		CloseHandle(c->thread);
@@ -70,6 +114,7 @@ __declspec(dllexport) void __stdcall wsd_destroy(void* handle) {
 	HWND hwnd = c->hwnd;
 	if (hwnd) { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0); DestroyWindow(hwnd); c->hwnd = nullptr; }
 	if (g_last == c) g_last = nullptr;
+	if (c->wakeEvent) { CloseHandle(c->wakeEvent); c->wakeEvent = nullptr; }
 	delete c;
 }
 
@@ -89,6 +134,7 @@ __declspec(dllexport) int __stdcall wsd_set_background(void* handle, const void*
 	std::memcpy(c->bg.data(), bgra, (size_t)w * (size_t)h * 4);
 	c->bgW = w; c->bgH = h;
 	c->bgDirty = true;
+	WsdWake(c);
 	return 1;
 }
 
@@ -97,15 +143,19 @@ __declspec(dllexport) void __stdcall wsd_set_view(void* handle, const float* m6)
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || !m6) return;
 	std::lock_guard<std::mutex> lk(c->mtx);
+	if (std::memcmp(c->view, m6, 6 * sizeof(float)) == 0) return; // 每帧同步同值不触发重绘
 	std::memcpy(c->view, m6, 6 * sizeof(float));
 	c->viewVersion++;
+	WsdWake(c);
 }
 
 __declspec(dllexport) void __stdcall wsd_set_clear_color(void* handle, unsigned argb) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
 	std::lock_guard<std::mutex> lk(c->mtx);
+	if (c->clearArgb == argb) return;
 	c->clearArgb = argb;
+	WsdWake(c);
 }
 
 // 已提交墨迹：instances 为 count 个胶囊实例，每实例 10 float：Ax Ay Bx By r0 r1 R G B A（页面坐标，半径页面像素，颜色未预乘 0..1）
@@ -118,6 +168,14 @@ __declspec(dllexport) int __stdcall wsd_set_ink(void* handle, const float* insta
 	c->inkVersion++;
 	c->inkIncremental = false;
 	c->inkInstances = count;
+	// 整层替换：渲染线程的已上传字节数不再可信，重置强制下一帧整层上传
+	c->uploadedVer = 0;
+	// 维护笔迹偏移：旧路径整体视为一笔
+	c->inkStrokes.clear();
+	if (count > 0) {
+		c->inkStrokes.push_back({ 0, (unsigned long long)(count * 10) });
+	}
+	WsdWake(c);
 	return 1;
 }
 
@@ -130,9 +188,17 @@ __declspec(dllexport) int __stdcall wsd_append_ink(void* handle, const float* in
 	// 只有渲染线程已追上当前版本且已有内容时，才允许只传尾部；否则保持整层重传
 	bool canTail = !c->ink.empty() && c->uploadedVer == c->inkVersion && !c->inkIncremental;
 	if (canTail) c->inkIncremental = true;
+	size_t prevSize = c->ink.size();
 	c->ink.insert(c->ink.end(), instances, instances + (size_t)count * 10);
 	c->inkVersion++;
 	c->inkInstances = (int)(c->ink.size() / 10);
+	// 维护笔迹偏移：本次追加视为一笔（精细按笔请使用 wsd_ink_append_stroke）
+	if (!c->inkStrokes.empty()) {
+		c->inkStrokes.back().floatCount += (unsigned long long)(count * 10);
+	} else {
+		c->inkStrokes.push_back({ (unsigned long long)prevSize, (unsigned long long)(count * 10) });
+	}
+	WsdWake(c);
 	return 1;
 }
 
@@ -141,19 +207,110 @@ __declspec(dllexport) void __stdcall wsd_clear_ink(void* handle) {
 	if (!c) return;
 	std::lock_guard<std::mutex> lk(c->mtx);
 	c->ink.clear();
+	c->inkStrokes.clear();
 	c->inkVersion++;
 	c->inkIncremental = false;
 	c->inkInstances = 0;
+	WsdWake(c);
+}
+
+// 设置全部笔迹并按笔拆分偏移：strokeFloatCounts[i] 为第 i 笔的 float 数（每笔实例数*10，必须是 10 的倍数）
+__declspec(dllexport) void __stdcall wsd_ink_set_strokes(void* handle, const float* instances, int floatCount, const int* strokeFloatCounts, int strokeCount) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c || floatCount < 0 || strokeCount < 0) return;
+	if (floatCount > 0 && !instances) return;
+	if (strokeCount > 0 && !strokeFloatCounts) return;
+	std::lock_guard<std::mutex> lk(c->mtx);
+	c->ink.assign(instances, instances + (size_t)floatCount);
+	c->inkVersion++;
+	c->inkIncremental = false;
+	c->inkInstances = (int)(floatCount / 10);
+	// 整层替换：渲染线程的已上传字节数（r.uploadedFloats）不再可信，必须重置，
+	// 否则下一帧 tailOnly 判定会基于旧大小误走 NO_OVERWRITE 增量拷贝
+	c->uploadedVer = 0;
+	c->inkStrokes.clear();
+	c->inkStrokes.reserve((size_t)strokeCount);
+	unsigned long long offset = 0;
+	for (int i = 0; i < strokeCount; i++) {
+		int fc = strokeFloatCounts[i];
+		if (fc < 0) fc = 0;
+		c->inkStrokes.push_back({ offset, (unsigned long long)fc });
+		offset += (unsigned long long)fc;
+	}
+	WsdWake(c);
+}
+
+// 追加一笔（单笔增量，配合 wsd_ink_remove_stroke 做撤销/擦除不重烘焙全层）
+__declspec(dllexport) void __stdcall wsd_ink_append_stroke(void* handle, const float* instances, int floatCount) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c || floatCount < 0) return;
+	if (floatCount == 0) return;
+	if (!instances) return;
+	std::lock_guard<std::mutex> lk(c->mtx);
+	bool canTail = !c->ink.empty() && c->uploadedVer == c->inkVersion && !c->inkIncremental;
+	if (canTail) c->inkIncremental = true;
+	c->inkStrokes.push_back({ (unsigned long long)c->ink.size(), (unsigned long long)floatCount });
+	c->ink.insert(c->ink.end(), instances, instances + (size_t)floatCount);
+	c->inkVersion++;
+	c->inkInstances = (int)(c->ink.size() / 10);
+	WsdWake(c);
+}
+
+// 移除索引位置的一笔并紧凑后续实例（O(后续实例)，不重新生成胶囊）；索引失效时无操作
+__declspec(dllexport) void __stdcall wsd_ink_remove_stroke(void* handle, int index) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	if (index < 0) return;
+	std::lock_guard<std::mutex> lk(c->mtx);
+	if ((size_t)index >= c->inkStrokes.size()) return;
+	size_t startF = c->inkStrokes[(size_t)index].startFloat;
+	size_t floatCount = c->inkStrokes[(size_t)index].floatCount;
+	if (floatCount == 0) {
+		c->inkStrokes.erase(c->inkStrokes.begin() + index);
+		return;
+	}
+	size_t tailBytes = (c->ink.size() - startF - floatCount) * sizeof(float);
+	if (tailBytes > 0) {
+		std::memmove(c->ink.data() + startF, c->ink.data() + startF + floatCount, tailBytes);
+	}
+	c->ink.resize(c->ink.size() - floatCount);
+	// 修正后续笔迹的起始偏移
+	for (size_t i = (size_t)index + 1; i < c->inkStrokes.size(); i++) {
+		c->inkStrokes[i].startFloat -= floatCount;
+	}
+	c->inkStrokes.erase(c->inkStrokes.begin() + index);
+	c->inkVersion++;
+	c->inkIncremental = false; // 移除后下次追加做整层重传，保持一致
+	c->inkInstances = (int)(c->ink.size() / 10);
+	// 渲染线程的已上传字节数不再可信：移除后若 uploadedFloats 仍大于新 ink.size()，
+	// 下一帧 tailOnly 判定 inkTotal > r.uploadedFloats 会为真而误走 NO_OVERWRITE 增量，
+	// 拷贝偏移基于旧布局导致错位。重置 uploadedVer 强制整层重传。
+	c->uploadedVer = 0;
+	WsdWake(c);
+}
+
+// 查询适配器能力：out[0]=是否硬件适配器(1/0)，out[1]=专用显存MB，out[2]=专用系统内存MB，out[3]=共享系统内存MB
+__declspec(dllexport) void __stdcall wsd_get_caps(void* handle, double* out, int count) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c || !out || count < 4) return;
+	out[0] = (double)c->capsIsHardware;
+	out[1] = (double)c->capsDedicatedVideoMB;
+	out[2] = (double)c->capsDedicatedSystemMB;
+	out[3] = (double)c->capsSharedSystemMB;
 }
 
 __declspec(dllexport) void __stdcall wsd_set_vsync(void* handle, int on) {
 	WsdCanvas* c = FromHandle(handle);
-	if (c) c->vsync = on ? 1 : 0;
+	if (c) { c->vsync = on ? 1 : 0; WsdWake(c); }
 }
 
 __declspec(dllexport) void __stdcall wsd_reset_stats(void* handle) {
 	WsdCanvas* c = FromHandle(handle);
-	if (c) c->resetStats = true;
+	if (c) {
+		c->traceEnabled = true; // 自检/基准显式采样；普通生产运行不维护追踪数组
+		c->resetStats = true;
+		WsdWake(c);
+	}
 }
 
 __declspec(dllexport) int __stdcall wsd_ink_count(void* handle) {
@@ -167,6 +324,7 @@ __declspec(dllexport) void __stdcall wsd_request_capture(void* handle) {
 	std::lock_guard<std::mutex> lk(c->mtx);
 	c->capReady = false;
 	c->captureReq = true;
+	WsdWake(c);
 }
 
 // 阻塞等待渲染线程回读下一帧；返回 1 成功（out 为 BGRA32，w*h*4 字节）
@@ -260,6 +418,8 @@ __declspec(dllexport) void __stdcall wsd_set_live_enable(void* handle, int on) {
 	if (!on) {
 		{
 			std::lock_guard<std::mutex> lk(c->liveMtx);
+			int oldCount = (int)(c->live.size() / 10);
+			WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 			c->live.clear();
 			c->liveVersion++;
 			c->livePendingArrMs = 0;
@@ -267,17 +427,90 @@ __declspec(dllexport) void __stdcall wsd_set_live_enable(void* handle, int on) {
 		}
 		c->liveActive = false;
 		c->liveFinished = false;
+		WsdWake(c);
 	}
+}
+
+// 移动导航模式：单指针拖动直接平移当前视图；批注/橡皮模式关闭。
+__declspec(dllexport) void __stdcall wsd_set_navigation_mode(void* handle, int on) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	c->navigationMode = on ? true : false;
+	WsdWake(c);
 }
 
 // 实时层笔刷：颜色未预乘 0..1，半径单位页面像素；调用后实时层启用
 __declspec(dllexport) void __stdcall wsd_set_live_style(void* handle, float r, float g, float b, float a, float radiusPage) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->liveMtx);
-	c->liveColor[0] = r; c->liveColor[1] = g; c->liveColor[2] = b; c->liveColor[3] = a;
-	c->liveRadius = radiusPage;
-	c->liveStyleSet = true;
+	{
+		std::lock_guard<std::mutex> lk(c->liveMtx);
+		if (c->liveStyleSet && c->liveColor[0] == r && c->liveColor[1] == g && c->liveColor[2] == b && c->liveColor[3] == a && c->liveRadius == radiusPage) return;
+		c->liveColor[0] = r; c->liveColor[1] = g; c->liveColor[2] = b; c->liveColor[3] = a;
+		c->liveRadius = radiusPage;
+		c->liveStyleSet = true;
+	}
+	WsdWake(c);
+}
+
+// 托管驱动的实时层（软笔变半径）：用给定胶囊实例整体替换实时层，pane>=0 时指定多窗格所属窗格。
+// 实例布局与已提交层相同（10 float：Ax Ay Bx By r0 r1 RGBA，页面坐标、未预乘）。
+__declspec(dllexport) void __stdcall wsd_live_set_instances(void* handle, int pane, const float* instances, int count) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	if (count < 0) count = 0;
+	{
+		std::lock_guard<std::mutex> lk(c->liveMtx);
+		int oldCount = (int)(c->live.size() / 10);
+		WsdLiveMark(c, 0, oldCount, c->live.data(), count, instances, false);
+		if (instances && count > 0) c->live.assign(instances, instances + (size_t)count * 10);
+		else c->live.clear();
+		c->liveVersion++;
+	}
+	if (pane >= 0 && pane < kMaxPanes) {
+		std::lock_guard<std::mutex> lk(c->mtx);
+		c->livePane = pane;
+	}
+	WsdWake(c);
+}
+
+// 托管驱动实时层的尾段增量更新：totalCount 是更新后的总实例数，firstChanged 是首个变化实例。
+// 只复制/上传尾段；sampleMs 使用原生输入时间轴，令延迟统计覆盖“采样→托管建模→原生上传→成帧”全链路。
+__declspec(dllexport) void __stdcall wsd_live_update_instances(void* handle, int pane, const float* instances, int totalCount, int firstChanged, double sampleMs) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c || totalCount < 0 || (totalCount > 0 && !instances)) return;
+	double arrival = NowMs() - c->inT0;
+	{
+		std::lock_guard<std::mutex> lk(c->liveMtx);
+		int oldCount = (int)(c->live.size() / 10);
+		if (firstChanged < 0) firstChanged = 0;
+		if (firstChanged > oldCount) firstChanged = oldCount;
+		if (firstChanged > totalCount) firstChanged = totalCount;
+		WsdLiveMark(c, firstChanged, oldCount, c->live.data(), totalCount, instances, true);
+		c->live.resize((size_t)totalCount * 10);
+		if (totalCount > firstChanged) {
+			std::memcpy(c->live.data() + (size_t)firstChanged * 10, instances + (size_t)firstChanged * 10,
+				(size_t)(totalCount - firstChanged) * 10 * sizeof(float));
+		}
+		c->liveVersion++;
+		if (c->livePendingArrMs == 0) {
+			c->livePendingArrMs = arrival;
+			c->livePendingSampleMs = sampleMs;
+		}
+	}
+	if (pane >= 0 && pane < kMaxPanes) {
+		std::lock_guard<std::mutex> lk(c->mtx);
+		c->livePane = pane;
+	}
+	WsdWake(c);
+}
+
+// 注册原生输入通知（在原生子窗口 UI 线程同步调用）；传空指针解除。
+__declspec(dllexport) void __stdcall wsd_set_input_callback(void* handle, WsdCanvas::InputCallback callback, void* user) {
+	WsdCanvas* c = FromHandle(handle);
+	if (!c) return;
+	c->inputCallback = callback;
+	c->inputUser = user;
 }
 
 // 托管侧提交完工笔迹后清理实时层（下一笔重新开始）
@@ -286,6 +519,8 @@ __declspec(dllexport) void __stdcall wsd_live_clear(void* handle) {
 	if (!c) return;
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
+		int oldCount = (int)(c->live.size() / 10);
+		WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 		c->live.clear();
 		c->liveVersion++;
 		c->livePendingArrMs = 0;
@@ -295,6 +530,7 @@ __declspec(dllexport) void __stdcall wsd_live_clear(void* handle) {
 	c->liveFinished = false;
 	c->liveLatMax = 0;
 	c->liveLatArrMax = 0;
+	WsdWake(c);
 }
 
 // 实时层统计：0 active 1 finished 2 instances 3 version 4 latLastMs(采样→帧) 5 latMaxMs 6 frames 7 styleSet
@@ -352,6 +588,7 @@ __declspec(dllexport) void __stdcall wsd_sim_event(void* handle, int type, int k
 	PushInput(c, type, kind, pid, flags, x, y, pressure, t, 0, 0, 0, 0);
 	LiveInput(c, type, kind, pid, flags, x, y, t);
 	if (kind == 1 && (flags & 8) == 0) GestureInput(c, type, kind, pid, x, y);
+	WsdWake(c);
 }
 
 // 场景模式（单页集成）：paperQuad/imageQuad 各 24 float（6 顶点 × x,y,u,v，页面坐标）；flags 0 关闭场景模式（回退旧背景路径）
@@ -359,6 +596,17 @@ __declspec(dllexport) void __stdcall wsd_set_scene(void* handle, const float* pa
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
 	std::lock_guard<std::mutex> lk(c->mtx);
+	// 渲染侧实际生效状态也必须一致：渲染线程重启后渲染侧场景丢失，看门狗按原参数重传时不能去重丢弃
+	bool same = c->sceneMode == (flags != 0) && c->sceneFlags == flags
+		&& (int)c->renderedSceneMode.load() == (flags != 0 ? 1 : 0)
+		&& c->renderedSceneFlags.load() == flags;
+	if (same) {
+		if (flags == 0) return; // 已关闭场景模式，重复关闭不触发重烘焙
+		if (c->scenePaperArgb != paperArgb) same = false;
+		if (same && paperQuad && std::memcmp(c->scenePaper, paperQuad, 24 * sizeof(float)) != 0) same = false;
+		if (same && imageQuad && std::memcmp(c->sceneImage, imageQuad, 24 * sizeof(float)) != 0) same = false;
+	}
+	if (same) return;
 	c->sceneFlags = flags;
 	c->scenePaperArgb = paperArgb;
 	if (flags != 0) {
@@ -369,6 +617,7 @@ __declspec(dllexport) void __stdcall wsd_set_scene(void* handle, const float* pa
 		c->sceneMode = false;
 	}
 	c->sceneDirty = true;
+	WsdWake(c);
 }
 
 // 读取当前视图矩阵 [m00 m01 m10 m11 tx ty]（原生手势会直接修改它）
@@ -415,36 +664,48 @@ __declspec(dllexport) int __stdcall wsd_client_origin(void* handle, int* out2) {
 __declspec(dllexport) void __stdcall wsd_set_pane_count(void* handle, int count) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (count < 0) count = 0;
-	if (count > kMaxPanes) count = kMaxPanes;
-	for (int i = c->paneCount; i < count; i++) c->panes[i] = WsdPane();
-	if (count == 0) c->livePane = -1;
-	c->paneCount = count;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (count < 0) count = 0;
+		if (count > kMaxPanes) count = kMaxPanes;
+		for (int i = c->paneCount; i < count; i++) c->panes[i] = WsdPane();
+		if (count == 0) c->livePane = -1;
+		c->paneCount = count;
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) void __stdcall wsd_set_divider_color(void* handle, unsigned argb) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	c->dividerArgb = argb;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		c->dividerArgb = argb;
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) void __stdcall wsd_pane_set_rect(void* handle, int index, int x, int y, int w, int h) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
-	WsdPane& p = c->panes[index];
-	p.x = x; p.y = y; p.w = w; p.h = h;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
+		WsdPane& p = c->panes[index];
+		p.x = x; p.y = y; p.w = w; p.h = h;
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) void __stdcall wsd_pane_set_view(void* handle, int index, const float* m6) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || !m6) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
-	std::memcpy(c->panes[index].view, m6, 6 * sizeof(float));
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
+		std::memcpy(c->panes[index].view, m6, 6 * sizeof(float));
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) int __stdcall wsd_pane_get_view(void* handle, int index, float* out6) {
@@ -459,33 +720,42 @@ __declspec(dllexport) int __stdcall wsd_pane_get_view(void* handle, int index, f
 __declspec(dllexport) void __stdcall wsd_pane_set_backdrop(void* handle, int index, unsigned argb) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
-	c->panes[index].backdropArgb = argb;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
+		c->panes[index].backdropArgb = argb;
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) void __stdcall wsd_pane_set_scene(void* handle, int index, const float* paperQuad, unsigned paperArgb, const float* imageQuad, int flags) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
-	WsdPane& p = c->panes[index];
-	p.sceneFlags = flags;
-	p.paperArgb = paperArgb;
-	if (paperQuad) std::memcpy(p.paper, paperQuad, 24 * sizeof(float));
-	if (imageQuad) std::memcpy(p.image, imageQuad, 24 * sizeof(float));
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
+		WsdPane& p = c->panes[index];
+		p.sceneFlags = flags;
+		p.paperArgb = paperArgb;
+		if (paperQuad) std::memcpy(p.paper, paperQuad, 24 * sizeof(float));
+		if (imageQuad) std::memcpy(p.image, imageQuad, 24 * sizeof(float));
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) int __stdcall wsd_pane_set_background(void* handle, int index, const void* bgra, int w, int h) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || !bgra || w <= 0 || h <= 0) return 0;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
-	WsdPane& p = c->panes[index];
-	p.bg.resize((size_t)w * (size_t)h);
-	std::memcpy(p.bg.data(), bgra, (size_t)w * (size_t)h * 4);
-	p.bgW = w; p.bgH = h;
-	p.bgDirty = true;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
+		WsdPane& p = c->panes[index];
+		p.bg.resize((size_t)w * (size_t)h);
+		std::memcpy(p.bg.data(), bgra, (size_t)w * (size_t)h * 4);
+		p.bgW = w; p.bgH = h;
+		p.bgDirty = true;
+	}
+	WsdWake(c);
 	return 1;
 }
 
@@ -493,12 +763,15 @@ __declspec(dllexport) int __stdcall wsd_pane_set_ink(void* handle, int index, co
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || count < 0) return 0;
 	if (count > 0 && !instances) return 0;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
-	WsdPane& p = c->panes[index];
-	p.ink.assign(instances, instances + (size_t)count * 10);
-	p.inkVersion++;
-	p.inkIncremental = false;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
+		WsdPane& p = c->panes[index];
+		p.ink.assign(instances, instances + (size_t)count * 10);
+		p.inkVersion++;
+		p.inkIncremental = false;
+	}
+	WsdWake(c);
 	return 1;
 }
 
@@ -507,25 +780,31 @@ __declspec(dllexport) int __stdcall wsd_pane_append_ink(void* handle, int index,
 	if (!c || count < 0) return 0;
 	if (count == 0) return 1;
 	if (!instances) return 0;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
-	WsdPane& p = c->panes[index];
-	bool canTail = !p.ink.empty() && p.uploadedVer == p.inkVersion && !p.inkIncremental;
-	if (canTail) p.inkIncremental = true;
-	p.ink.insert(p.ink.end(), instances, instances + (size_t)count * 10);
-	p.inkVersion++;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return 0;
+		WsdPane& p = c->panes[index];
+		bool canTail = !p.ink.empty() && p.uploadedVer == p.inkVersion && !p.inkIncremental;
+		if (canTail) p.inkIncremental = true;
+		p.ink.insert(p.ink.end(), instances, instances + (size_t)count * 10);
+		p.inkVersion++;
+	}
+	WsdWake(c);
 	return 1;
 }
 
 __declspec(dllexport) void __stdcall wsd_pane_clear_ink(void* handle, int index) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
-	WsdPane& p = c->panes[index];
-	p.ink.clear();
-	p.inkVersion++;
-	p.inkIncremental = false;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
+		WsdPane& p = c->panes[index];
+		p.ink.clear();
+		p.inkVersion++;
+		p.inkIncremental = false;
+	}
+	WsdWake(c);
 }
 
 __declspec(dllexport) int __stdcall wsd_pane_ink_count(void* handle, int index) {
@@ -539,20 +818,26 @@ __declspec(dllexport) int __stdcall wsd_pane_ink_count(void* handle, int index) 
 __declspec(dllexport) void __stdcall wsd_pane_set_live_style(void* handle, int index, float r, float g, float b, float a, float radiusPage) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
-	WsdPane& p = c->panes[index];
-	p.liveColor[0] = r; p.liveColor[1] = g; p.liveColor[2] = b; p.liveColor[3] = a;
-	p.liveRadius = radiusPage;
-	p.liveStyleSet = true;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		if (index < 0 || index >= c->paneCount || index >= kMaxPanes) return;
+		WsdPane& p = c->panes[index];
+		p.liveColor[0] = r; p.liveColor[1] = g; p.liveColor[2] = b; p.liveColor[3] = a;
+		p.liveRadius = radiusPage;
+		p.liveStyleSet = true;
+	}
+	WsdWake(c);
 }
 
 // 掌托接触尺寸阈值（物理像素；0 关闭判定）
 __declspec(dllexport) void __stdcall wsd_set_palm_threshold(void* handle, float px) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	c->palmThresholdPx = px > 0 ? px : 0;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		c->palmThresholdPx = px > 0 ? px : 0;
+	}
+	WsdWake(c);
 }
 
 // 橡皮光标环：pane=-1 单页 / >=0 窗格；radius<=0 隐藏
@@ -561,12 +846,16 @@ __declspec(dllexport) void __stdcall wsd_set_eraser_cursor(void* handle, int pan
 	if (!c) return;
 	std::lock_guard<std::mutex> lk(c->mtx);
 	if (radius <= 0.5f) {
+		if (c->erCursorPane == -2 && c->erCursorR == 0) return;
 		c->erCursorPane = -2;
 		c->erCursorR = 0;
+		WsdWake(c);
 		return;
 	}
+	if (c->erCursorPane == pane && c->erCursorX == x && c->erCursorY == y && c->erCursorR == radius) return;
 	c->erCursorPane = pane;
 	c->erCursorX = x; c->erCursorY = y; c->erCursorR = radius;
+	WsdWake(c);
 }
 
 // 橡皮悬停环半径（物理像素；<=0 关闭）。开启后原生在鼠标移动/笔悬停时自动跟随绘制圆环
@@ -574,14 +863,17 @@ __declspec(dllexport) void __stdcall wsd_set_eraser_hover(void* handle, float ra
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
 	std::lock_guard<std::mutex> lk(c->mtx);
-	c->hoverRadius = radiusPx > 0 ? radiusPx : 0;
+	float nr = radiusPx > 0 ? radiusPx : 0;
+	if (c->hoverRadius == nr) return;
+	c->hoverRadius = nr;
 	if (c->hoverRadius <= 0) c->hoverOn = false;
+	WsdWake(c);
 }
 
 // 自检专用：模拟显卡驱动重置/设备丢失，渲染线程将退出并置失败态，托管侧应回退到托管墨迹层
 __declspec(dllexport) void __stdcall wsd_simulate_device_lost(void* handle) {
 	WsdCanvas* c = FromHandle(handle);
-	if (c) c->simLost = true;
+	if (c) { c->simLost = true; WsdWake(c); }
 }
 
 __declspec(dllexport) int __stdcall wsd_device_lost(void* handle) {
@@ -589,23 +881,34 @@ __declspec(dllexport) int __stdcall wsd_device_lost(void* handle) {
 	return (c && c->deviceLost.load()) ? 1 : 0;
 }
 
-// 诊断：场景状态 out[0]=sceneMode out[1]=sceneFlags out[2]=paperArgb out[3]=bgW out[4]=bgH
+// 场景状态 out[0..4]=请求侧 sceneMode/sceneFlags/paperArgb/bgW/bgH；out[5..8]=渲染线程实际生效 mode/flags/bgW/bgH
 __declspec(dllexport) int __stdcall wsd_scene_state(void* handle, double* out, int count) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c || !out || count < 5) return 0;
-	std::lock_guard<std::mutex> lk(c->mtx);
-	out[0] = c->sceneMode ? 1.0 : 0.0;
-	out[1] = (double)c->sceneFlags;
-	out[2] = (double)c->scenePaperArgb;
-	out[3] = (double)c->bgW;
-	out[4] = (double)c->bgH;
+	{
+		std::lock_guard<std::mutex> lk(c->mtx);
+		out[0] = c->sceneMode ? 1.0 : 0.0;
+		out[1] = (double)c->sceneFlags;
+		out[2] = (double)c->scenePaperArgb;
+		out[3] = (double)c->bgW;
+		out[4] = (double)c->bgH;
+	}
+	if (count >= 9) {
+		out[5] = (double)c->renderedSceneMode.load();
+		out[6] = (double)c->renderedSceneFlags.load();
+		out[7] = (double)c->renderedBgW.load();
+		out[8] = (double)c->renderedBgH.load();
+	}
 	return 1;
 }
 
 __declspec(dllexport) void __stdcall wsd_set_crosshair(void* handle, int on) {
 	WsdCanvas* c = FromHandle(handle);
 	if (!c) return;
-	c->crosshair = on != 0;
+	bool nv = on != 0;
+	if (c->crosshair == nv) return;
+	c->crosshair = nv;
+	WsdWake(c);
 }
 
 // 离屏渲染：按视图把纸面/图片/墨迹渲染到 w×h 白底位图并回读（BGRA32）
@@ -641,6 +944,7 @@ __declspec(dllexport) int __stdcall wsd_render_offscreen(void* handle, int w, in
 		}
 		c->offReq = true;
 	}
+	WsdWake(c);
 	double start = NowMs();
 	while (!c->offDone.load()) {
 		if (NowMs() - start > (double)timeoutMs) {

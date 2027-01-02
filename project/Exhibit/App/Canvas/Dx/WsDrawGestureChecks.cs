@@ -39,7 +39,7 @@ internal static class WsDrawGestureChecks
 		{
 			Width = 980,
 			Height = 640,
-			Title = "WSDraw 0.2.0-dev 手势自检",
+			Title = "WSDraw 0.3.0-dev 手势自检",
 			Background = Brushes.WhiteSmoke,
 			Topmost = true,
 			WindowStartupLocation = WindowStartupLocation.CenterScreen
@@ -53,7 +53,7 @@ internal static class WsDrawGestureChecks
 			BorderThickness = new Thickness(0, 0, 0, 1),
 			Child = new TextBlock
 			{
-				Text = "WSDraw 0.2.0-dev D4：两指平移/缩放、手势取消墨点、视图对齐、单指书写、橡皮端",
+				Text = "WSDraw 0.3.0-dev D4：两指平移/缩放、手势取消墨点、视图对齐、单指书写、橡皮端",
 				FontSize = 14,
 				Margin = new Thickness(16, 0, 0, 0),
 				VerticalAlignment = VerticalAlignment.Center

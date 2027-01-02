@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -12,13 +12,14 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
+using Exhibit.Core;
 
 namespace Exhibit.App.Canvas.Dx;
 
 /// <summary>
-/// WSDraw 绘制引擎（D3D11 独立画布后端，WSDraw 0.2.0-dev）的托管宿主。
+/// WSDraw 绘制引擎（D3D11 独立画布后端，WSDraw 0.3.0-dev）的托管宿主。
 /// 通过 HwndHost 承载原生子窗口，渲染与输入都在原生侧完成，不经过 WPF 合成器。
-/// 默认启用（硬件适配器可用时自动接管，条件不满足或失败自动回退托管墨迹层）；设置环境变量 WS_INK_DX=0 可强制关闭。
+/// draw3 版默认走 InkDraw3Layer；本旧 DX 覆盖层仅在显式设置环境变量 WS_INK_DX=1 且硬件适配器可用时接管，否则回退托管墨迹层。
 /// </summary>
 internal class WsDrawCanvasHost : HwndHost
 {
@@ -72,6 +73,30 @@ internal class WsDrawCanvasHost : HwndHost
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_clear_ink(IntPtr canvas);
 
+	/// <summary>按笔设置全部墨迹：strokeFloatCounts 为每笔的 float 数（实例数×10），用于维护笔迹偏移以支持单笔移除。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_ink_set_strokes(IntPtr canvas, IntPtr instances, int floatCount, [In] int[] strokeFloatCounts, int strokeCount);
+
+	/// <summary>追加单笔墨迹（floatCount 为该笔的 float 数）。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_ink_append_stroke(IntPtr canvas, IntPtr instances, int floatCount);
+
+	/// <summary>按索引移除单笔墨迹并紧凑后续实例（撤销/擦除增量）。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_ink_remove_stroke(IntPtr canvas, int index);
+
+	/// <summary>查询适配器能力：out[0]=是否硬件，out[1]=专用显存MB，out[2]=专用系统内存MB，out[3]=共享系统内存MB。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_get_caps(IntPtr canvas, double[] output, int count);
+
+	/// <summary>查询首选硬件适配器能力（无需画布句柄）：out[0]=是否硬件 out[1]=专用显存MB out[2]=专用系统内存MB out[3]=共享系统内存MB out[4]=是否强制WARP。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern int wsd_adapter_info(double[] output, int count);
+
+	/// <summary>强制 WARP（自检模拟无硬件路径用；生产勿调）。</summary>
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_force_warp(int on);
+
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_request_capture(IntPtr canvas);
 
@@ -103,6 +128,21 @@ internal class WsDrawCanvasHost : HwndHost
 	private static extern void wsd_set_live_enable(IntPtr canvas, int on);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_set_navigation_mode(IntPtr canvas, int on);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_live_set_instances(IntPtr canvas, int pane, float[]? instances, int count);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_live_update_instances(IntPtr canvas, int pane, IntPtr instances, int totalCount, int firstChanged, double sampleMs);
+
+	[UnmanagedFunctionPointer(CallingConvention.StdCall)]
+	internal delegate void NativeInputCallback(IntPtr user);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern void wsd_set_input_callback(IntPtr canvas, NativeInputCallback? callback, IntPtr user);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_live_clear(IntPtr canvas);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
@@ -125,6 +165,9 @@ internal class WsDrawCanvasHost : HwndHost
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_set_scene(IntPtr canvas, float[] paperQuad, uint paperArgb, float[] imageQuad, int flags);
+
+	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern int wsd_scene_state(IntPtr canvas, double[] output, int count);
 
 	[DllImport(Dll, CallingConvention = CallingConvention.StdCall)]
 	private static extern void wsd_sim_event(IntPtr canvas, int type, int kind, uint pointerId, int flags, float x, float y, float pressure);
@@ -154,18 +197,42 @@ internal class WsDrawCanvasHost : HwndHost
 
 	private IntPtr _canvas;
 
+	// 复用缓冲：避免每次轮询输入/取客户区原点都分配新数组
+	private readonly float[] _pollBuffer = new float[256 * WsDrawInputEvent.FloatsPerEvent];
+
+	private readonly int[] _originBuffer = new int[2];
+
 	public bool IsStarted { get; private set; }
 
 	public bool Failed { get; private set; }
 
-	/// <summary>WSDraw 引擎开关：默认启用（硬件适配器 + 支持场景才真正接管，否则回退旧引擎）；WS_INK_DX=0 可强制关闭。</summary>
-	public static bool IsExperimentEnabled
+	/// <summary>WSDraw 引擎选型：0=强制关闭（走 Draw3/托管层），1=强制开启（需硬件可用），未设置/auto=按硬件能力自动判定。</summary>
+	public static bool IsExperimentEnabled => WsDrawEnginePolicy.ShouldUseWsd();
+
+	/// <summary>引擎选型决策入口（自动/显式开关）。</summary>
+	public static bool ShouldUseWsd() => WsDrawEnginePolicy.ShouldUseWsd();
+
+	/// <summary>是否强制回退托管路径（WS_INK_DX=0 或硬件不可用/慢机自动回退时为真）。</summary>
+	public static bool IsExperimentForcedOff
 	{
 		get
 		{
 			string? v = Environment.GetEnvironmentVariable("WS_INK_DX");
-			return !string.Equals(v, "0", StringComparison.Ordinal);
+			return string.Equals(v, "0", StringComparison.OrdinalIgnoreCase);
 		}
+	}
+
+	/// <summary>本会话是否已判定应回退托管路径（供 ZoomCanvas 查询，避免重复探测）。</summary>
+	public static bool ShouldFallbackToDraw3 => WsDrawEnginePolicy.ShouldFallback();
+
+	/// <summary>当前选定的引擎名称（用于日志与自检）。</summary>
+	public static string SelectedEngineName => WsDrawEnginePolicy.SelectedEngineName;
+
+	/// <summary>强制 WARP（自检模拟无硬件路径用）；调用后清空选型缓存。生产勿调。</summary>
+	public static void ForceWarp(bool on)
+	{
+		wsd_force_warp(on ? 1 : 0);
+		WsDrawEnginePolicy.Reset();
 	}
 
 	public static bool IsHardwareAvailable
@@ -356,14 +423,20 @@ internal class WsDrawCanvasHost : HwndHost
 			wsd_clear_ink(_canvas);
 			return true;
 		}
-		GCHandle pin = GCHandle.Alloc(instances, GCHandleType.Pinned);
-		try
+		if (instances == null)
 		{
-			return wsd_set_ink(_canvas, pin.AddrOfPinnedObject(), floatCount / WsDrawInkBridge.FloatsPerInstance) == 1;
+			return false;
 		}
-		finally
+		if (floatCount > instances.Length)
 		{
-			pin.Free();
+			floatCount = instances.Length;
+		}
+		unsafe
+		{
+			fixed (float* p = instances)
+			{
+				return wsd_set_ink(_canvas, (IntPtr)p, floatCount / WsDrawInkBridge.FloatsPerInstance) == 1;
+			}
 		}
 	}
 
@@ -378,14 +451,20 @@ internal class WsDrawCanvasHost : HwndHost
 		{
 			return true;
 		}
-		GCHandle pin = GCHandle.Alloc(instances, GCHandleType.Pinned);
-		try
+		if (instances == null)
 		{
-			return wsd_append_ink(_canvas, pin.AddrOfPinnedObject(), floatCount / WsDrawInkBridge.FloatsPerInstance) == 1;
+			return false;
 		}
-		finally
+		if (floatCount > instances.Length)
 		{
-			pin.Free();
+			floatCount = instances.Length;
+		}
+		unsafe
+		{
+			fixed (float* p = instances)
+			{
+				return wsd_append_ink(_canvas, (IntPtr)p, floatCount / WsDrawInkBridge.FloatsPerInstance) == 1;
+			}
 		}
 	}
 
@@ -395,6 +474,65 @@ internal class WsDrawCanvasHost : HwndHost
 		{
 			wsd_clear_ink(_canvas);
 		}
+	}
+
+	/// <summary>按笔设置全部墨迹（每实例 10 float，strokeFloatCounts 为每笔 float 数）。</summary>
+	public bool SetInkStrokes(float[] instances, int floatCount, int[] strokeFloatCounts, int strokeCount)
+	{
+		if (_canvas == IntPtr.Zero || instances == null || floatCount <= 0)
+		{
+			return false;
+		}
+		if (floatCount > instances.Length) floatCount = instances.Length;
+		floatCount = (floatCount / WsDrawInkBridge.FloatsPerInstance) * WsDrawInkBridge.FloatsPerInstance;
+		if (floatCount <= 0) return false;
+		if (strokeFloatCounts == null || strokeCount <= 0)
+		{
+			return false;
+		}
+		unsafe
+		{
+			fixed (float* p = instances)
+			{
+				wsd_ink_set_strokes(_canvas, (IntPtr)p, floatCount, strokeFloatCounts, strokeCount);
+			}
+		}
+		return true;
+	}
+
+	/// <summary>追加单笔墨迹（每实例 10 float）。</summary>
+	public bool AppendInkStroke(float[] instances, int floatCount)
+	{
+		if (_canvas == IntPtr.Zero || instances == null || floatCount <= 0)
+		{
+			return false;
+		}
+		if (floatCount > instances.Length) floatCount = instances.Length;
+		unsafe
+		{
+			fixed (float* p = instances)
+			{
+				wsd_ink_append_stroke(_canvas, (IntPtr)p, floatCount);
+			}
+		}
+		return true;
+	}
+
+	/// <summary>按索引移除单笔墨迹并紧凑后续实例（撤销/擦除增量）。</summary>
+	public void RemoveInkStroke(int index)
+	{
+		if (_canvas != IntPtr.Zero && index >= 0)
+		{
+			wsd_ink_remove_stroke(_canvas, index);
+		}
+	}
+
+	/// <summary>查询适配器能力，out[0]=是否硬件，out[1]=专用显存MB，out[2]=专用系统内存MB，out[3]=共享系统内存MB。</summary>
+	public bool GetCaps(double[] output)
+	{
+		if (_canvas == IntPtr.Zero || output == null || output.Length < 4) return false;
+		wsd_get_caps(_canvas, output, output.Length);
+		return true;
 	}
 
 	/// <summary>请求渲染线程回读下一帧（用于自检逐像素比对）。</summary>
@@ -432,6 +570,15 @@ internal class WsDrawCanvasHost : HwndHost
 		if (_canvas != IntPtr.Zero)
 		{
 			wsd_set_crosshair(_canvas, on ? 1 : 0);
+		}
+	}
+
+	/// <summary>移动导航模式：单指针拖动直接平移视图，双指与滚轮沿用原生手势。</summary>
+	public void SetNavigationMode(bool on)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_set_navigation_mode(_canvas, on ? 1 : 0);
 		}
 	}
 
@@ -509,7 +656,7 @@ internal class WsDrawCanvasHost : HwndHost
 			return 0;
 		}
 		const int batch = 256;
-		float[] buffer = new float[batch * WsDrawInputEvent.FloatsPerEvent];
+		float[] buffer = _pollBuffer;
 		int total = 0;
 		while (true)
 		{
@@ -552,7 +699,7 @@ internal class WsDrawCanvasHost : HwndHost
 	{
 		screenX = 0;
 		screenY = 0;
-		int[] output = new int[2];
+		int[] output = _originBuffer;
 		if (_canvas == IntPtr.Zero || wsd_client_origin(_canvas, output) != 1)
 		{
 			return false;
@@ -580,6 +727,15 @@ internal class WsDrawCanvasHost : HwndHost
 		}
 	}
 
+	/// <summary>托管驱动的实时层（软笔变半径）：用胶囊实例整体替换实时层，pane 为窗格索引。</summary>
+	public void SetLiveInstances(int pane, float[] data, int floatCount)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_live_set_instances(_canvas, pane, floatCount > 0 ? data : null, floatCount / 10);
+		}
+	}
+
 	/// <summary>托管侧提交完工笔迹后清理实时层。</summary>
 	public void ClearLive()
 	{
@@ -587,6 +743,60 @@ internal class WsDrawCanvasHost : HwndHost
 		{
 			wsd_live_clear(_canvas);
 		}
+	}
+
+	/// <summary>
+	/// 实时层尾段增量更新：只把 [firstChanged, totalCount) 的实例传给原生（旧前缀保留，GPU 尾段上传 + 脏矩形重绘）。
+	/// data 为完整实例列表（totalCount*10 float）；sampleMs 用原生输入时间轴，令延迟统计覆盖完整链路。
+	/// </summary>
+	public void UpdateLiveInstances(int pane, List<float> data, int totalCount, int firstChanged, double sampleMs)
+	{
+		if (_canvas == IntPtr.Zero || data == null || totalCount <= 0)
+		{
+			return;
+		}
+		Span<float> span = CollectionsMarshal.AsSpan(data);
+		unsafe
+		{
+			fixed (float* p = span)
+			{
+				wsd_live_update_instances(_canvas, pane, (IntPtr)p, totalCount, firstChanged, sampleMs);
+			}
+		}
+	}
+
+	/// <summary>实时层尾段增量更新（数组缓冲版，避免 List 包装）。</summary>
+	public void UpdateLiveInstances(int pane, float[] data, int totalCount, int firstChanged, double sampleMs)
+	{
+		if (_canvas == IntPtr.Zero || data == null || totalCount <= 0)
+		{
+			return;
+		}
+		unsafe
+		{
+			fixed (float* p = data)
+			{
+				wsd_live_update_instances(_canvas, pane, (IntPtr)p, totalCount, firstChanged, sampleMs);
+			}
+		}
+	}
+
+	/// <summary>注册原生输入通知回调（原生子窗口 UI 线程同步调用；传 null 解除）。</summary>
+	internal void SetInputCallback(NativeInputCallback? callback)
+	{
+		if (_canvas != IntPtr.Zero)
+		{
+			wsd_set_input_callback(_canvas, callback, IntPtr.Zero);
+		}
+	}
+
+	/// <summary>
+	/// 场景状态：out[0..4]=请求侧 sceneMode/sceneFlags/paperArgb/bgW/bgH；
+	/// out[5..8]=渲染线程实际生效的 sceneMode/sceneFlags/bgW/bgH。返回 false 表示未就绪。
+	/// </summary>
+	public bool GetSceneState(double[] output)
+	{
+		return _canvas != IntPtr.Zero && output.Length >= 9 && wsd_scene_state(_canvas, output, output.Length) != 0;
 	}
 
 	/// <summary>取走实时层每帧跟踪样本（4 float/帧：latArr, latSample, frameGap, liveInstances）。</summary>
@@ -600,14 +810,31 @@ internal class WsDrawCanvasHost : HwndHost
 		return _canvas == IntPtr.Zero ? 0 : wsd_live_input_trace(_canvas, output, output.Length / 6);
 	}
 
-	/// <summary>读取原生当前视图矩阵（两指手势会直接在原生侧修改它）。</summary>
+	/// <summary>读取原生当前视图矩阵（两指手势会直接在原生侧修改它），写入调用方缓冲（长度至少 6）。</summary>
+	public bool GetView(float[] output)
+	{
+		if (output == null || output.Length < 6)
+		{
+			return false;
+		}
+		if (_canvas == IntPtr.Zero || wsd_get_view(_canvas, output) != 1)
+		{
+			output[0] = 1f;
+			output[1] = 0f;
+			output[2] = 0f;
+			output[3] = 1f;
+			output[4] = 0f;
+			output[5] = 0f;
+			return false;
+		}
+		return true;
+	}
+
+	/// <summary>读取原生当前视图矩阵（新数组，测试/自检用）。</summary>
 	public float[] GetView()
 	{
 		float[] output = new float[6];
-		if (_canvas == IntPtr.Zero || wsd_get_view(_canvas, output) != 1)
-		{
-			return new float[6] { 1f, 0f, 0f, 1f, 0f, 0f };
-		}
+		GetView(output);
 		return output;
 	}
 
@@ -685,6 +912,148 @@ internal class WsDrawCanvasHost : HwndHost
 }
 
 /// <summary>
+/// WSDraw 引擎选型策略。默认不再强制要求 WS_INK_DX=1：有可用硬件适配器且非远程/虚拟机场景时自动接管，
+/// 否则回退 Draw3/托管墨迹层。显式环境变量 WS_INK_DX=0/1 可覆盖自动判定。
+/// </summary>
+internal static class WsDrawEnginePolicy
+{
+	private const int SM_REMOTESESSION = 0x1000;
+	private const int SM_REMOTECONTROL = 0x2001;
+
+	[DllImport("user32.dll", SetLastError = false, CharSet = CharSet.Auto)]
+	private static extern int GetSystemMetrics(int nIndex);
+
+	[DllImport("kernel32.dll", SetLastError = false, CharSet = CharSet.Auto)]
+	private static extern int GetModuleFileName(IntPtr hModule, [Out] char[] lpFilename, int nSize);
+
+	private static readonly Lazy<bool> _isRemoteOrVm = new Lazy<bool>(DetectRemoteOrVm);
+
+	private static bool? _shouldUseWsd;
+	private static string _selectedEngineName = "Draw3/托管层";
+
+	public static bool ShouldUseWsd()
+	{
+		if (_shouldUseWsd.HasValue) return _shouldUseWsd.Value;
+
+		string? v = Environment.GetEnvironmentVariable("WS_INK_DX");
+		bool forceOff = string.Equals(v, "0", StringComparison.OrdinalIgnoreCase);
+		bool forceOn = string.Equals(v, "1", StringComparison.OrdinalIgnoreCase);
+
+		bool hw = WsDrawCanvasHost.IsHardwareAvailable;
+
+		bool use;
+		if (forceOff)
+		{
+			use = false;
+			_selectedEngineName = "Draw3/托管层（WS_INK_DX=0 强制关闭）";
+		}
+		else if (forceOn)
+		{
+			use = hw;
+			_selectedEngineName = hw ? "WSDraw（WS_INK_DX=1 强制开启）" : "Draw3/托管层（WS_INK_DX=1 但无硬件，回退）";
+		}
+		else
+		{
+			// auto：远程会话/虚拟机直接回退；显存过小（<512MB 专用）也回退；有硬件则接管
+			if (_isRemoteOrVm.Value)
+			{
+				use = false;
+				_selectedEngineName = "Draw3/托管层（远程/虚拟机，回退）";
+			}
+			else if (!hw)
+			{
+				use = false;
+				_selectedEngineName = "Draw3/托管层（无可用硬件适配器）";
+			}
+			else if (IsLowVram)
+			{
+				use = false;
+				_selectedEngineName = "Draw3/托管层（专用显存 < 256MB，慢机回退）";
+			}
+			else
+			{
+				use = true;
+				_selectedEngineName = "WSDraw（自动接管）";
+			}
+		}
+		_shouldUseWsd = use;
+		return use;
+	}
+
+	/// <summary>专用显存是否过小（&lt;256MB，极贫瘠核显才回退；UHD 630 约 128MB 但共享内存充足仍接管）。</summary>
+	public static bool IsLowVram
+	{
+		get
+		{
+			try
+			{
+				double[] info = new double[5];
+				if (AdapterInfo(info, info.Length) == 1 && info[0] == 1.0)
+				{
+					// 专用显存 < 256MB 判定慢机回退；UHD 630 的 DedicatedVideoMemory 通常 128MB，
+					// 但配合 SharedSystemMemory 仍可跑 2K 下采样背景，因此 512MB 阈值过严，取 256MB
+					return info[1] < 256.0;
+				}
+				return false;
+			}
+			catch (Exception)
+			{
+				return false;
+			}
+		}
+	}
+
+	[DllImport(WsDrawCanvasHost.Dll, CallingConvention = CallingConvention.StdCall)]
+	private static extern int AdapterInfo(double[] output, int count);
+
+	public static bool ShouldFallback()
+	{
+		_ = ShouldUseWsd(); // 确保已初始化
+		return !_shouldUseWsd.Value;
+	}
+
+	public static string SelectedEngineName
+	{
+		get
+		{
+			_ = ShouldUseWsd();
+			return _selectedEngineName;
+		}
+	}
+
+	/// <summary>清空选型缓存（自检强制 WARP 后重判；生产勿调）。</summary>
+	public static void Reset()
+	{
+		_shouldUseWsd = null;
+		_selectedEngineName = "Draw3/托管层";
+	}
+
+	private static bool DetectRemoteOrVm()
+	{
+		try
+		{
+			if (GetSystemMetrics(SM_REMOTESESSION) != 0) return true;
+			if (GetSystemMetrics(SM_REMOTECONTROL) != 0) return true;
+		}
+		catch (Exception) { }
+		// 通过模块名粗略判断常见虚拟化/远程组件
+		try
+		{
+			char[] buf = new char[260];
+			int len = GetModuleFileName(IntPtr.Zero, buf, buf.Length);
+			if (len > 0)
+			{
+				string exe = new string(buf, 0, len).ToLowerInvariant();
+				if (exe.Contains("vmware") || exe.Contains("virtualbox") || exe.Contains("qemu") || exe.Contains("hyperv") || exe.Contains("xen"))
+					return true;
+			}
+		}
+		catch (Exception) { }
+		return false;
+	}
+}
+
+/// <summary>
 /// WSDraw 墨迹桥接：把生产管线的 CachedInkStroke（InkNode 序列 + 颜色）转成 GPU 胶囊实例。
 /// 每实例 10 float：Ax Ay Bx By r0 r1 R G B A；坐标为页面像素，半径为页面像素，颜色未预乘 0..1。
 /// </summary>
@@ -712,20 +1081,35 @@ internal static class WsDrawInkBridge
 		return AppendNodes(stroke.Record.Nodes, color, output);
 	}
 
+	public static int AppendNodes(IReadOnlyList<InkNode> nodes, Color color, List<float> output)
+	{
+		return AppendRange(nodes, 0, nodes?.Count ?? 0, color, output);
+	}
+
 	public static int AppendNodes(InkNode[] nodes, Color color, List<float> output)
 	{
 		if (nodes == null || nodes.Length == 0)
 		{
 			return 0;
 		}
+		return AppendRange(nodes, 0, nodes.Length, color, output);
+	}
+
+	public static int AppendRange(IReadOnlyList<InkNode> nodes, int start, int end, Color color, List<float> output)
+	{
+		if (nodes == null || start >= end)
+		{
+			return 0;
+		}
+		int count = end - start;
 		float r = color.R / 255f;
 		float g = color.G / 255f;
 		float b = color.B / 255f;
 		float a = color.A / 255f;
 		int added = 0;
-		if (nodes.Length == 1)
+		if (count == 1)
 		{
-			InkNode only = nodes[0];
+			InkNode only = nodes[start];
 			if (only.Radius > 0.01)
 			{
 				Push(output, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a);
@@ -733,7 +1117,7 @@ internal static class WsDrawInkBridge
 			}
 			return added;
 		}
-		for (int i = 0; i < nodes.Length - 1; i++)
+		for (int i = start; i < end - 1; i++)
 		{
 			InkNode n0 = nodes[i];
 			InkNode n1 = nodes[i + 1];
@@ -745,6 +1129,132 @@ internal static class WsDrawInkBridge
 			added++;
 		}
 		return added;
+	}
+
+	/// <summary>数组缓冲版：把一笔追加为胶囊实例，返回新增实例数。</summary>
+	public static int AppendStroke(CachedInkStroke stroke, ref float[] buf, ref int count)
+	{
+		BrushSettings settings = stroke.Record.Settings;
+		InkNode[] nodes = stroke.Record.Nodes;
+		return AppendRange(nodes, 0, nodes != null ? nodes.Length : 0, settings.Color, ref buf, ref count);
+	}
+
+	public static int AppendNodes(InkNode[] nodes, Color color, ref float[] buf, ref int count)
+	{
+		if (nodes == null || nodes.Length == 0)
+		{
+			return 0;
+		}
+		return AppendRange(nodes, 0, nodes.Length, color, ref buf, ref count);
+	}
+
+	public static int AppendRange(InkNode[] nodes, int start, int end, Color color, ref float[] buf, ref int count)
+	{
+		if (nodes == null || start >= end)
+		{
+			return 0;
+		}
+		int n = end - start;
+		float r = color.R / 255f;
+		float g = color.G / 255f;
+		float b = color.B / 255f;
+		float a = color.A / 255f;
+		if (n == 1)
+		{
+			EnsureBuffer(ref buf, count + FloatsPerInstance);
+			InkNode only = nodes[start];
+			if (only.Radius > 0.01)
+			{
+				Push(buf, ref count, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a);
+				return 1;
+			}
+			return 0;
+		}
+		EnsureBuffer(ref buf, count + (n - 1) * FloatsPerInstance);
+		int before = count;
+		for (int i = start; i < end - 1; i++)
+		{
+			InkNode n0 = nodes[i];
+			InkNode n1 = nodes[i + 1];
+			if (n0.Radius <= 0.01 && n1.Radius <= 0.01)
+			{
+				continue;
+			}
+			Push(buf, ref count, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a);
+		}
+		return (count - before) / FloatsPerInstance;
+	}
+
+	public static int AppendRange(IReadOnlyList<InkNode> nodes, int start, int end, Color color, ref float[] buf, ref int count)
+	{
+		if (nodes == null || start >= end)
+		{
+			return 0;
+		}
+		int n = end - start;
+		float r = color.R / 255f;
+		float g = color.G / 255f;
+		float b = color.B / 255f;
+		float a = color.A / 255f;
+		if (n == 1)
+		{
+			EnsureBuffer(ref buf, count + FloatsPerInstance);
+			InkNode only = nodes[start];
+			if (only.Radius > 0.01)
+			{
+				Push(buf, ref count, only.Position.X, only.Position.Y, only.Position.X, only.Position.Y, only.Radius, only.Radius, r, g, b, a);
+				return 1;
+			}
+			return 0;
+		}
+		EnsureBuffer(ref buf, count + (n - 1) * FloatsPerInstance);
+		int before = count;
+		for (int i = start; i < end - 1; i++)
+		{
+			InkNode n0 = nodes[i];
+			InkNode n1 = nodes[i + 1];
+			if (n0.Radius <= 0.01 && n1.Radius <= 0.01)
+			{
+				continue;
+			}
+			Push(buf, ref count, n0.Position.X, n0.Position.Y, n1.Position.X, n1.Position.Y, Math.Max(0.0, n0.Radius), Math.Max(0.0, n1.Radius), r, g, b, a);
+		}
+		return (count - before) / FloatsPerInstance;
+	}
+
+	private static void EnsureBuffer(ref float[] buf, int required)
+	{
+		if (buf != null && buf.Length >= required)
+		{
+			return;
+		}
+		int cap = buf != null && buf.Length >= 64 ? buf.Length : 64;
+		while (cap < required)
+		{
+			cap *= 2;
+		}
+		float[] next = new float[cap];
+		if (buf != null && buf.Length > 0)
+		{
+			Array.Copy(buf, next, buf.Length);
+		}
+		buf = next;
+	}
+
+	private static void Push(float[] buf, ref int count, double ax, double ay, double bx, double by, double r0, double r1, float r, float g, float b, float a)
+	{
+		int i = count;
+		buf[i] = (float)ax;
+		buf[i + 1] = (float)ay;
+		buf[i + 2] = (float)bx;
+		buf[i + 3] = (float)by;
+		buf[i + 4] = (float)r0;
+		buf[i + 5] = (float)r1;
+		buf[i + 6] = r;
+		buf[i + 7] = g;
+		buf[i + 8] = b;
+		buf[i + 9] = a;
+		count = i + FloatsPerInstance;
 	}
 
 	/// <summary>单节点（圆点）或整段列表的通用追加。</summary>

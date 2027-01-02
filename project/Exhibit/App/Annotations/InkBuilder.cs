@@ -359,6 +359,9 @@ internal sealed class InkBuilder : IDisposable
 		return new CachedInkStroke(record, Drawing);
 	}
 
+	/// <summary>当前已稳定（不再被模型/滤波重写）的前缀节点数。</summary>
+	internal int RenderedStableCount => Math.Min(_stableStart, _nodes.Count);
+
 	/// <summary>输出当前应显示的节点序列：稳定前缀 + 渲染尾段（含实时预测与收笔笔锋）。</summary>
 	internal void CopyRenderedNodes(List<InkNode> output)
 	{

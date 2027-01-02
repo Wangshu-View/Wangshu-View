@@ -245,21 +245,21 @@ internal static class WsDrawMainChecks
 					SavePng(f1, cw1, ch1, "D:/wb_test/main_eraser_scene.png");
 				}
 			}
-			// 4b) 切软笔：DX 停用、Popup 关闭、浮层回到 HostLayout
-			window.Surface.SelectAnnotationTool(AnnotationTool.Pen, window.Surface.InkSettings with { Kind = BrushKind.Soft });
+			// 4b) 切移动工具：DX 保持接管（常驻画布）、Popup 保持、浮层仍在 Popup 内（工具切换只改输入模式）
+			window.Surface.SelectAnnotationTool(AnnotationTool.Move);
 			sw.Restart();
 			while (sw.ElapsedMilliseconds < 2500)
 			{
-				if (!window.DxOverlayActiveForTest && !window.DxPopupActiveForTest)
+				if (window.DxOverlayActiveForTest && window.DxPopupActiveForTest)
 				{
 					break;
 				}
 				await Task.Delay(30);
 			}
 			await Task.Delay(150);
-			fallback = !window.DxOverlayActiveForTest && !window.DxPopupActiveForTest && !window.Surface.DxOverlayActive;
-			fallbackLayerBack = window.InterfaceLayer.Parent == window.HostLayout;
-			// 5) 切回硬笔：再次接管且 Popup 重新生效
+			fallback = window.DxOverlayActiveForTest && window.DxPopupActiveForTest && window.Surface.DxOverlayActive;
+			fallbackLayerBack = window.InterfaceLayer.Parent is Grid && window.InterfaceLayer.Parent != window.HostLayout;
+			// 5) 切回硬笔：仍然接管且 Popup 保持
 			window.Surface.SelectAnnotationTool(AnnotationTool.Pen, window.Surface.InkSettings with { Kind = BrushKind.Hard });
 			sw.Restart();
 			while (sw.ElapsedMilliseconds < 5000)
@@ -276,7 +276,7 @@ internal static class WsDrawMainChecks
 			pass = activated && popupActive && layerInPopup && transparentHitsDx && popupCoversToolbar && strokeCommitted && eraserStays && eraserSceneOk && fallback && fallbackLayerBack && reactivated && popupAgain;
 			if (!pass)
 			{
-				error = debug + geo + "activated=" + activated + " popup=" + popupActive + " layerInPopup=" + layerInPopup + " transparentHitsDx=" + transparentHitsDx + " popupCoversToolbar=" + popupCoversToolbar + " stroke=" + strokesBefore + "→" + strokesAfter + " commits=" + host.Commits + " liveClean=" + liveClean + " eraserStays=" + eraserStays + " eraserScene=" + eraserSceneOk + " before=" + colorfulBefore + " after=" + colorfulAfter + " fallback=" + fallback + " layerBack=" + fallbackLayerBack + " reactivated=" + reactivated + " popupAgain=" + popupAgain;
+				error = debug + geo + "activated=" + activated + " popup=" + popupActive + " layerInPopup=" + layerInPopup + " transparentHitsDx=" + transparentHitsDx + " popupCoversToolbar=" + popupCoversToolbar + " stroke=" + strokesBefore + "→" + strokesAfter + " commits=" + host.Commits + " liveClean=" + liveClean + " eraserStays=" + eraserStays + " eraserScene=" + eraserSceneOk + " before=" + colorfulBefore + " after=" + colorfulAfter + " moveStays=" + fallback + " popupStays=" + fallbackLayerBack + " reactivated=" + reactivated + " popupAgain=" + popupAgain;
 			}
 		}
 		catch (Exception ex)
@@ -293,7 +293,7 @@ internal static class WsDrawMainChecks
 		json.Append($"  \"transparentHitsDx\": {(transparentHitsDx ? "true" : "false")}, \"popupCoversToolbar\": {(popupCoversToolbar ? "true" : "false")},\n");
 		json.Append($"  \"strokeCommitted\": {(strokeCommitted ? "true" : "false")}, \"strokesBefore\": {strokesBefore}, \"strokesAfter\": {strokesAfter},\n");
 		json.Append($"  \"eraserStays\": {(eraserStays ? "true" : "false")},\n");
-		json.Append($"  \"fallback\": {(fallback ? "true" : "false")}, \"fallbackLayerBack\": {(fallbackLayerBack ? "true" : "false")},\n");
+		json.Append($"  \"moveStays\": {(fallback ? "true" : "false")}, \"popupStays\": {(fallbackLayerBack ? "true" : "false")},\n");
 		json.Append($"  \"reactivated\": {(reactivated ? "true" : "false")}, \"popupAgain\": {(popupAgain ? "true" : "false")}\n");
 		json.Append("}\n");
 		Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(reportPath)) ?? ".");

@@ -65,6 +65,51 @@
           </Setter.Value>
         </Setter>
       </Style>
+      <Style x:Key="NavGroupHeaderButton" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="#00FFFFFF" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="9,8,9,8" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+              <Border Name="Frame" CornerRadius="9" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource HoverBackground}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
+      <Style x:Key="NavChildButton" TargetType="{x:Type Button}">
+        <Setter Property="Background" Value="#00FFFFFF" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="20,7,8,7" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="{x:Type Button}">
+              <Border Name="Frame" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                  <Setter TargetName="Frame" Property="Background" Value="{DynamicResource HoverBackground}" />
+                </Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
       <Style x:Key="SidebarHomeButton" TargetType="{x:Type Button}">
         <Setter Property="Background" Value="#00FFFFFF" />
         <Setter Property="BorderThickness" Value="0" />
@@ -93,19 +138,31 @@
     <Grid Name="Backdrop" IsHitTestVisible="False">
       <Rectangle Fill="#FFFFFFFF" />
       <Ellipse Width="560" Height="560" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-180,-210,0,0" Fill="{DynamicResource Accent}" Opacity="0.22">
-        <Ellipse.Effect>
-          <BlurEffect Radius="120" />
-        </Ellipse.Effect>
+        <Ellipse.OpacityMask>
+          <RadialGradientBrush>
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.45" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Ellipse.OpacityMask>
       </Ellipse>
       <Ellipse Width="500" Height="500" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-150,-190" Fill="{DynamicResource AccentViolet}" Opacity="0.18">
-        <Ellipse.Effect>
-          <BlurEffect Radius="120" />
-        </Ellipse.Effect>
+        <Ellipse.OpacityMask>
+          <RadialGradientBrush>
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.45" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Ellipse.OpacityMask>
       </Ellipse>
       <Ellipse Width="360" Height="360" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-110,-70,0" Fill="{DynamicResource AccentPink}" Opacity="0.16">
-        <Ellipse.Effect>
-          <BlurEffect Radius="100" />
-        </Ellipse.Effect>
+        <Ellipse.OpacityMask>
+          <RadialGradientBrush>
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#66FFFFFF" Offset="0.45" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Ellipse.OpacityMask>
       </Ellipse>
       <Rectangle Fill="#D9FFFFFF" />
     </Grid>
@@ -133,7 +190,7 @@
               </StackPanel>
             </StackPanel>
           </Button>
-          <ListBox Name="Groups" Grid.Row="1" SelectedIndex="-1" Margin="0,12,0,0" BorderThickness="0" Background="#00FFFFFF" ItemContainerStyle="{StaticResource SettingsNavigation}" SelectionChanged="GroupChanged">
+          <ListBox Name="Groups" Grid.Row="1" SelectedIndex="-1" Visibility="Collapsed" BorderThickness="0" Background="#00FFFFFF" SelectionChanged="GroupChanged">
             <ListBoxItem Content="存储" Tag="Folder" />
             <ListBoxItem Content="相册" Tag="Album" />
             <ListBoxItem Content="扫描算法" Tag="Scan" />
@@ -142,7 +199,71 @@
             <ListBoxItem Content="启动与硬件" Tag="Settings" />
             <ListBoxItem Content="批注" Tag="Pen" />
             <ListBoxItem Content="关于" Tag="Info" />
+            <ListBoxItem Content="诊断" Tag="Settings" />
+            <ListBoxItem Content="性能" Tag="Performance" />
           </ListBox>
+          <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+            <StackPanel Name="NavGroups">
+              <Border Background="#F4F9FF" BorderBrush="#E3ECF9" BorderThickness="1" CornerRadius="11" Margin="0,0,0,7" Padding="2">
+                <StackPanel>
+                  <Button x:Name="NavCaptureHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="Capture" Click="NavGroupToggle" AutomationProperties.Name="展开或收起影像与采集">
+                    <DockPanel>
+                      <c:LineIcon x:Name="NavCaptureArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <TextBlock Text="影像与采集" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                    </DockPanel>
+                  </Button>
+                  <StackPanel Name="NavCaptureChildren" Visibility="Collapsed">
+                    <Button x:Name="NavCameraButton" Style="{StaticResource NavChildButton}" Tag="3" Click="NavItemClick" Content="摄像头" />
+                    <Button x:Name="NavScanButton" Style="{StaticResource NavChildButton}" Tag="2" Click="NavItemClick" Content="扫描算法" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Background="#F4F9FF" BorderBrush="#E3ECF9" BorderThickness="1" CornerRadius="11" Margin="0,0,0,7" Padding="2">
+                <StackPanel>
+                  <Button x:Name="NavPhotosHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="Photos" Click="NavGroupToggle" AutomationProperties.Name="展开或收起照片与存储">
+                    <DockPanel>
+                      <c:LineIcon x:Name="NavPhotosArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <TextBlock Text="照片与存储" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                    </DockPanel>
+                  </Button>
+                  <StackPanel Name="NavPhotosChildren" Visibility="Collapsed">
+                    <Button x:Name="NavStorageButton" Style="{StaticResource NavChildButton}" Tag="0" Click="NavItemClick" Content="存储" />
+                    <Button x:Name="NavAlbumButton" Style="{StaticResource NavChildButton}" Tag="1" Click="NavItemClick" Content="相册" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Background="#F4F9FF" BorderBrush="#E3ECF9" BorderThickness="1" CornerRadius="11" Margin="0,0,0,7" Padding="2">
+                <StackPanel>
+                  <Button x:Name="NavDisplayHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="Display" Click="NavGroupToggle" AutomationProperties.Name="展开或收起外观与批注">
+                    <DockPanel>
+                      <c:LineIcon x:Name="NavDisplayArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <TextBlock x:Name="NavDisplayTitle" Text="外观与批注" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                    </DockPanel>
+                  </Button>
+                  <StackPanel Name="NavDisplayChildren" Visibility="Collapsed">
+                    <Button x:Name="NavAppearanceButton" Style="{StaticResource NavChildButton}" Tag="4" Click="NavItemClick" Content="外观与音效" />
+                    <Button x:Name="NavPenButton" Style="{StaticResource NavChildButton}" Tag="6" Click="NavItemClick" Content="批注" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Background="#F4F9FF" BorderBrush="#E3ECF9" BorderThickness="1" CornerRadius="11" Margin="0,0,0,7" Padding="2">
+                <StackPanel>
+                  <Button x:Name="NavSystemHeader" Style="{StaticResource NavGroupHeaderButton}" Tag="System" Click="NavGroupToggle" AutomationProperties.Name="展开或收起设备与维护">
+                    <DockPanel>
+                      <c:LineIcon x:Name="NavSystemArrow" Kind="Expand" Width="13" Height="13" DockPanel.Dock="Right" Foreground="{DynamicResource AccentVioletText}" VerticalAlignment="Center" />
+                      <TextBlock Text="设备与维护" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                    </DockPanel>
+                  </Button>
+                  <StackPanel Name="NavSystemChildren" Visibility="Collapsed">
+                    <Button x:Name="NavStartupButton" Style="{StaticResource NavChildButton}" Tag="5" Click="NavItemClick" Content="启动与硬件" />
+                    <Button x:Name="NavPerformanceButton" Style="{StaticResource NavChildButton}" Tag="9" Click="NavItemClick" Content="性能" />
+                    <Button x:Name="NavDiagnosticsButton" Style="{StaticResource NavChildButton}" Tag="8" Click="NavItemClick" Content="诊断" />
+                    <Button x:Name="NavAboutButton" Style="{StaticResource NavChildButton}" Tag="7" Click="NavItemClick" Content="关于" />
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </ScrollViewer>
           <Border Grid.Row="2" Background="#F4F9FF" CornerRadius="9" Padding="10,8" Margin="0,10,0,0">
             <StackPanel Orientation="Horizontal">
               <c:LineIcon Kind="Check" Width="15" Height="15" Foreground="{DynamicResource AccentVioletText}" Margin="0,0,7,0" />
@@ -151,7 +272,10 @@
           </Border>
         </Grid>
       </Border>
-      <Grid Grid.Column="2" Margin="0,4,0,0">
+      <Grid x:Name="ContentArea" Grid.Column="2" Margin="0,4,0,0">
+        <UIElement.RenderTransform>
+          <TranslateTransform x:Name="ContentSlide" X="0" Y="0" />
+        </UIElement.RenderTransform>
         <Grid.RowDefinitions>
           <RowDefinition />
           <RowDefinition Height="Auto" />
@@ -291,6 +415,14 @@
             <TextBlock Text="批注" Style="{StaticResource SettingsHeading}" />
             <TextBlock Text="手掌橡皮与清空操作，设置会自动保存。" Style="{StaticResource SettingsIntro}" />
             <Border Style="{StaticResource SettingsCard}">
+              <ToggleButton Name="SpeedEraserToggle" Style="{StaticResource SettingsSwitch}" AutomationProperties.Name="速度橡皮" Checked="SpeedEraserChanged" Unchecked="SpeedEraserChanged">
+                <StackPanel>
+                  <TextBlock Text="速度橡皮" FontWeight="SemiBold" />
+                  <TextBlock Text="快速拖动橡皮时自动放大擦除范围，慢擦保持小范围。关闭后固定 48 DIP 直径。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,6,0,0" />
+                </StackPanel>
+              </ToggleButton>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
               <StackPanel>
                 <DockPanel>
                   <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" Text="{Binding Value, ElementName=PalmThreshold, StringFormat='{}{0:0} DIP'}" />
@@ -365,6 +497,86 @@
               </StackPanel>
             </Border>
             <TextBlock Text="GPLv3 开源许可 · Copyright 2026 Wangshu-View" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,6" />
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer Name="DiagnosticsSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="诊断" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="日志等级、诊断包与日志文件。反馈问题时附上诊断包，可定位大多数环境与运行问题。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="日志等级" FontWeight="SemiBold" />
+                <TextBlock Text="日常使用保持“信息”。排查绘制、输入或相机问题时临时切到“调试”，会记录更细的渲染与输入轨迹（日志增长更快，定位后建议切回）。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,8,0,4" />
+                <ComboBox Name="LogLevelBox" Style="{StaticResource Field}" SelectionChanged="LogLevelChanged" AutomationProperties.Name="日志等级">
+                  <ComboBoxItem Content="仅错误（最少）" Tag="Error" />
+                  <ComboBoxItem Content="警告及以上" Tag="Warn" />
+                  <ComboBoxItem Content="信息（默认）" Tag="Info" />
+                  <ComboBoxItem Content="调试（最详细）" Tag="Debug" />
+                </ComboBox>
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="诊断包" FontWeight="SemiBold" />
+                <TextBlock Text="一键收集：环境信息、程序集校验、最近日志、性能与相机诊断、设置项。不包含照片原图与批注内容，可直接发给开发者。" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontSize="12" Margin="0,8,0,10" />
+                <Button x:Name="CreateDiagnosticsButton" Content="生成诊断包" c:ButtonGlyph.Icon="Import" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Click="CreateDiagnostics" AutomationProperties.Name="生成诊断包" />
+                <TextBlock x:Name="DiagnosticsStatus" Text="" FontSize="11" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap" Margin="0,9,0,0" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="日志与诊断文件" FontWeight="SemiBold" />
+                <TextBlock x:Name="LogFolderText" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,8,0,10" />
+                <StackPanel Orientation="Horizontal">
+                  <Button Content="打开日志文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenLogFolder" />
+                  <Button Content="打开诊断文件夹" c:ButtonGlyph.Icon="OpenFolder" Style="{StaticResource SmallButton}" MinHeight="44" Click="OpenDiagnostics" Margin="8,0,0,0" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+
+        <ScrollViewer Name="PerformanceSection" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+          <StackPanel>
+            <TextBlock Text="性能" Style="{StaticResource SettingsHeading}" />
+            <TextBlock Text="实测本设备的界面帧间隔、DX 绘制与实况画面交付，给出综合百分比与评价。" Style="{StaticResource SettingsIntro}" />
+            <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}" Padding="20,18">
+              <Grid>
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="Auto" />
+                  <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0">
+                  <TextBlock x:Name="PerformancePercent" Text="—%" FontSize="46" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" MinWidth="128" />
+                  <Border Background="#FFFFFFFF" CornerRadius="11" Padding="13,5" VerticalAlignment="Center">
+                    <TextBlock x:Name="PerformanceGrade" Text="待测" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource AccentVioletText}" />
+                  </Border>
+                </StackPanel>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock x:Name="PerformanceStatus" Text="点击「开始检测」测量约 2 秒。" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" />
+                  <ProgressBar x:Name="PerformanceBusy" IsIndeterminate="True" Height="6" Margin="0,10,0,0" Visibility="Collapsed" />
+                  <Button x:Name="PerformanceMeasureButton" Content="开始检测" c:ButtonGlyph.Icon="Focus" Style="{StaticResource SmallButton}" MinHeight="44" HorizontalAlignment="Left" Margin="0,10,0,0" Click="MeasurePerformance" AutomationProperties.Name="开始性能检测" />
+                </StackPanel>
+              </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}">
+              <StackPanel>
+                <TextBlock Text="实测明细" FontWeight="SemiBold" Margin="0,0,0,10" />
+                <TextBlock x:Name="PerformanceUiText" Text="界面：待检测" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,7" />
+                <TextBlock x:Name="PerformanceDxText" Text="绘制：待检测" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,7" />
+                <TextBlock x:Name="PerformanceStreamText" Text="实况：待检测" FontSize="12" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+            <Border Style="{StaticResource SettingsCard}" Background="{DynamicResource SelectionBackground}">
+              <StackPanel>
+                <TextBlock Text="评估方法" FontWeight="SemiBold" Margin="0,0,0,8" />
+                <TextBlock Text="界面流畅度 50%：2 秒内的 95% 帧间隔与最大卡顿，越接近显示器刷新率越高。" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <TextBlock Text="绘制能力 30%：DX 引擎实测帧率、平均帧间隔与 GPU 硬件加速状态。" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <TextBlock Text="画面交付 20%：实况帧交付率、跳帧与拷贝耗时；实况未采集时按绘制表现折算。" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                <TextBlock Text="评价：85% 以上「流畅」、70%「良好」、50%「一般」、30%「偏慢」、其余「吃力」。" FontSize="11.5" Foreground="{DynamicResource AccentVioletText}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
 

@@ -23,6 +23,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Exhibit.App.Annotations;
 using Exhibit.App.Assistant;
+using Exhibit.App.Canvas.Dx;
 using Exhibit.App.Capture;
 using Exhibit.App.Controls;
 using Exhibit.App.Diagnostics;
@@ -40,17 +41,29 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private bool _restoringPalm;
 
+	private bool _restoringSpeedEraser;
+
+	private bool _restoringLogLevel;
+
 	private bool _updateBusy;
 
 	private bool _updateExitStarted;
 
 	private bool _updateClosing;
 
+	private bool _perfBusy;
+
+	private CancellationTokenSource? _perfCts;
+
 	private CancellationTokenSource? _updateCts;
 
 	private bool _introPlayed;
 
 	private bool _introSkipped;
+
+	private Button[] _navChildButtons = Array.Empty<Button>();
+
+	private static readonly string[] NavGroupKeys = new string[] { "Capture", "Photos", "Display", "System" };
 
 	private readonly TaskCompletionSource _introCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -73,10 +86,19 @@ public partial class SettingsWindow : Window, IComponentConnector
 		{
 		}), (DispatcherPriority)2);
 		List<string> passed = new List<string>();
-		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 8, "设置包含启动与硬件、批注在内的八组");
+		Check(((CollectionView)((ItemsControl)Groups).Items).Count == 10, "设置包含启动与硬件、批注、诊断、性能在内的全部十项");
 		ShowWelcome();
 		UpdateLayout();
 		Check(((UIElement)WelcomeSection).IsVisible && (int)((UIElement)StorageSection).Visibility == 2 && (int)((UIElement)AboutSection).Visibility == 2 && ((Selector)Groups).SelectedIndex == -1, "进入设置默认显示欢迎页");
+		IntroLayer.Visibility = Visibility.Visible;
+		IntroLayer.Opacity = 1.0;
+		SettingsBody.Opacity = 0.4;
+		IntroLayer.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+		{
+			RoutedEvent = UIElement.PreviewMouseDownEvent
+		});
+		UpdateLayout();
+		Check(IntroLayer.Visibility == Visibility.Collapsed && SettingsBody.Opacity == 1.0, "点击开屏动画可打断并直接进入设置");
 		Check(WelcomeVersionText.Text == "版本 " + UpdateService.CurrentVersionDisplay && AboutVersion.Text == "版本 " + UpdateService.CurrentVersionDisplay && UpdateStatus.Text == "当前版本 " + UpdateService.CurrentVersionDisplay, "欢迎页版本胶囊与关于页版本一致");
 		VersionCapsule.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 		UpdateLayout();
@@ -95,6 +117,36 @@ public partial class SettingsWindow : Window, IComponentConnector
 		ImageSource source = AboutLogo.Source;
 		BitmapSource val = (BitmapSource)(object)((source is BitmapSource) ? source : null);
 		Check(val != null && val.PixelWidth == 256, "关于页使用256像素原图而非放大ICO首帧");
+		((Selector)Groups).SelectedIndex = 8;
+		UpdateLayout();
+		Check(((UIElement)DiagnosticsSection).IsVisible && !((UIElement)AboutSection).IsVisible && LogLevelBox.Items.Count == 4 && DiagnosticsStatus != null, "诊断页显示日志等级、诊断包与日志文件夹入口");
+		AppLogLevel savedLevel = AppLog.Level;
+		_restoringLogLevel = false;
+		LogLevelBox.SelectedIndex = 3 - (int)AppLogLevel.Debug;
+		Check(AppLog.Level == AppLogLevel.Debug, "日志等级切换为调试立即生效");
+		LogLevelBox.SelectedIndex = 3 - (int)savedLevel;
+		Check(AppLog.Level == savedLevel, "日志等级可恢复原值");
+		((Selector)Groups).SelectedIndex = 9;
+		UpdateLayout();
+		Check(((UIElement)PerformanceSection).IsVisible && !((UIElement)DiagnosticsSection).IsVisible
+			&& PerformancePercent != null && PerformanceGrade != null && PerformanceMeasureButton != null, "性能页提供百分比、评价与检测入口");
+		Check(DevicePerformance.GradeFor(92) == "流畅" && DevicePerformance.GradeFor(75) == "良好"
+			&& DevicePerformance.GradeFor(55) == "一般" && DevicePerformance.GradeFor(35) == "偏慢"
+			&& DevicePerformance.GradeFor(15) == "吃力", "性能评价按分级给出两字结论");
+		ShowWelcome();
+		UpdateLayout();
+		Check(!NavCaptureChildren.IsVisible && !NavPhotosChildren.IsVisible && !NavDisplayChildren.IsVisible
+			&& !NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Expand", "四大分类默认闭合");
+		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
+		UpdateLayout();
+		Check(NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Collapse", "设备与维护大项可展开");
+		NavPerformanceButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+		UpdateLayout();
+		Check(((Selector)Groups).SelectedIndex == 9 && ((UIElement)PerformanceSection).IsVisible && NavSystemChildren.IsVisible, "点击分类中的性能子项可进入性能页");
+		NavGroupToggle(NavSystemHeader, RoutedEventArgs.Empty);
+		UpdateLayout();
+		Check(!NavSystemChildren.IsVisible && NavSystemArrow.Kind == "Expand", "设备与维护大项可折叠");
+		ShowWelcome();
 		string albumProfile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(report)), "album-profile-" + Guid.NewGuid().ToString("N").Substring(0, 6));
 		Directory.CreateDirectory(albumProfile);
 		string profileFile = Path.Combine(albumProfile, "presentation.json");
@@ -169,7 +221,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 		using (JsonDocument jsonDocument = JsonDocument.Parse(File.ReadAllText(profileFile)))
 		{
 			Check(!jsonDocument.RootElement.TryGetProperty("CompactAlbum", out var _), "保存设置时不再写入废弃的相册比例字段");
-			Brush foreground = ((Control)(ListBoxItem)((ItemsControl)Groups).Items[4]).Foreground;
+			Brush foreground = NavDisplayTitle.Foreground;
 			SolidColorBrush val3 = (SolidColorBrush)(object)((foreground is SolidColorBrush) ? foreground : null);
 			Check(val3 != null && val3.Color == ((SolidColorBrush)FindResource((object)"AccentVioletText")).Color, "主题即时更新已存在控件的动态资源");
 			((Selector)Groups).SelectedIndex = 5;
@@ -363,9 +415,38 @@ public partial class SettingsWindow : Window, IComponentConnector
 	public SettingsWindow()
 	{
 		InitializeComponent();
+		_navChildButtons = new Button[]
+		{
+			NavStorageButton, NavAlbumButton, NavScanButton, NavCameraButton, NavAppearanceButton,
+			NavStartupButton, NavPenButton, NavAboutButton, NavDiagnosticsButton, NavPerformanceButton
+		};
+		SyncNavSelection(-1);
+		foreach (string key in NavGroupKeys)
+		{
+			if (FindName("Nav" + key + "Children") is StackPanel navChildren)
+			{
+				navChildren.Tag = "closed";
+			}
+		}
+		IntroLayer.PreviewMouseDown += (object _, System.Windows.Input.MouseButtonEventArgs e) =>
+		{
+			e.Handled = true;
+			SkipIntro();
+		};
 		StoragePath.Text = CaptureStore.Folder;
 		((Selector)StartupScope).SelectedIndex = (int)AlbumStartupSettings.Load();
 		SharpAlbumToggle.IsChecked = PresentationSettings.Current.SharpAlbumThumbnails;
+		SpeedEraserToggle.IsChecked = SpeedEraserSettings.Current.Enabled;
+		_restoringLogLevel = true;
+		try
+		{
+			LogLevelBox.SelectedIndex = 3 - (int)AppLog.Level;
+		}
+		finally
+		{
+			_restoringLogLevel = false;
+		}
+		LogFolderText.Text = "日志目录：" + AppLog.Directory + "（按天分文件，保留 14 天；单文件超过 4MB 自动轮转）";
 		_restoringPalm = true;
 		try
 		{
@@ -388,6 +469,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 			_introCompletion.TrySetResult();
 			_updateClosing = true;
 			_updateCts?.Cancel();
+			_perfCts?.Cancel();
 			ScanningSection.FlushPending();
 			AppearanceSection.FlushPending();
 			CameraDefaults.FlushParameters();
@@ -404,7 +486,7 @@ public partial class SettingsWindow : Window, IComponentConnector
 
 	private void GroupChanged(object sender, SelectionChangedEventArgs e)
 	{
-		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null)
+		if (StorageSection == null || AlbumSection == null || ScanningSection == null || CameraSection == null || AppearanceSection == null || AboutSection == null || AnnotationSection == null || WelcomeSection == null || DiagnosticsSection == null || PerformanceSection == null)
 		{
 			return;
 		}
@@ -426,7 +508,182 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)HelperSection).Visibility = (Visibility)((selectedIndex != 5) ? 2 : 0);
 		((UIElement)AnnotationSection).Visibility = (Visibility)((selectedIndex != 6) ? 2 : 0);
 		((UIElement)AboutSection).Visibility = (Visibility)((selectedIndex != 7) ? 2 : 0);
+		((UIElement)DiagnosticsSection).Visibility = (Visibility)((selectedIndex != 8) ? 2 : 0);
+		((UIElement)PerformanceSection).Visibility = (Visibility)((selectedIndex != 9) ? 2 : 0);
+		SyncNavSelection(selectedIndex);
+		if (selectedIndex >= 0)
+		{
+			AnimateContentEntry();
+		}
 		RefreshWelcomeStates();
+	}
+
+	private void NavItemClick(object sender, RoutedEventArgs e)
+	{
+		if (sender is Button button && int.TryParse((string?)button.Tag, out int index))
+		{
+			((Selector)Groups).SelectedIndex = index;
+		}
+	}
+
+	private bool AnimationsEnabled => !_introSkipped && SystemParameters.ClientAreaAnimation;
+
+	private static DoubleAnimation EaseTo(double from, double to, double seconds)
+	{
+		return new DoubleAnimation(from, to, TimeSpan.FromSeconds(seconds))
+		{
+			EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+			FillBehavior = FillBehavior.HoldEnd
+		};
+	}
+
+	private void SetNavGroupState(StackPanel children, Controls.LineIcon arrow, bool open)
+	{
+		children.BeginAnimation(FrameworkElement.HeightProperty, null);
+		arrow.BeginAnimation(UIElement.OpacityProperty, null);
+		children.Height = double.NaN;
+		children.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+		children.Tag = open ? "open" : "closed";
+		arrow.Kind = open ? "Collapse" : "Expand";
+		arrow.Opacity = 1.0;
+	}
+
+	private void AnimateNavGroup(StackPanel children, Controls.LineIcon arrow, bool open)
+	{
+		children.BeginAnimation(FrameworkElement.HeightProperty, null);
+		arrow.BeginAnimation(UIElement.OpacityProperty, null);
+		children.Tag = open ? "open" : "closed";
+		arrow.Kind = open ? "Collapse" : "Expand";
+		arrow.BeginAnimation(UIElement.OpacityProperty, EaseTo(0.35, 1.0, 0.20));
+		if (open)
+		{
+			children.Visibility = Visibility.Visible;
+			children.Height = double.NaN;
+			UpdateLayout();
+			double target = Math.Max(24.0, children.ActualHeight);
+			children.Height = 0.0;
+			DoubleAnimation grow = EaseTo(0.0, target, 0.20);
+			grow.Completed += delegate
+			{
+				if ((string?)children.Tag == "open")
+				{
+					children.BeginAnimation(FrameworkElement.HeightProperty, null);
+					children.Height = double.NaN;
+				}
+			};
+			children.BeginAnimation(FrameworkElement.HeightProperty, grow);
+		}
+		else
+		{
+			double from = Math.Max(0.0, children.ActualHeight);
+			DoubleAnimation shrink = EaseTo(from, 0.0, 0.18);
+			shrink.Completed += delegate
+			{
+				if ((string?)children.Tag == "closed")
+				{
+					children.BeginAnimation(FrameworkElement.HeightProperty, null);
+					children.Height = double.NaN;
+					children.Visibility = Visibility.Collapsed;
+				}
+			};
+			children.BeginAnimation(FrameworkElement.HeightProperty, shrink);
+		}
+	}
+
+	private void AnimateContentEntry()
+	{
+		if (!AnimationsEnabled || ContentArea == null || ContentSlide == null)
+		{
+			return;
+		}
+		ContentArea.BeginAnimation(UIElement.OpacityProperty, null);
+		ContentSlide.BeginAnimation(TranslateTransform.XProperty, null);
+		ContentArea.BeginAnimation(UIElement.OpacityProperty, EaseTo(0.55, 1.0, 0.22));
+		ContentSlide.BeginAnimation(TranslateTransform.XProperty, EaseTo(14.0, 0.0, 0.22));
+	}
+
+	private void NavGroupToggle(object sender, EventArgs e)
+	{
+		if (sender is not Button button || button.Tag is not string key)
+		{
+			return;
+		}
+		if (FindName("Nav" + key + "Children") is not StackPanel children || FindName("Nav" + key + "Arrow") is not Controls.LineIcon arrow)
+		{
+			return;
+		}
+		bool open = (string?)children.Tag != "open";
+		if (AnimationsEnabled)
+		{
+			AnimateNavGroup(children, arrow, open);
+		}
+		else
+		{
+			SetNavGroupState(children, arrow, open);
+		}
+	}
+
+	private void CollapseAllNavGroups()
+	{
+		for (int i = 0; i < NavGroupKeys.Length; i++)
+		{
+			if (FindName("Nav" + NavGroupKeys[i] + "Children") is StackPanel children
+				&& FindName("Nav" + NavGroupKeys[i] + "Arrow") is Controls.LineIcon arrow)
+			{
+				SetNavGroupState(children, arrow, false);
+			}
+		}
+	}
+
+	private void EnsureNavGroupVisible(int index)
+	{
+		string key = index switch
+		{
+			0 or 1 => "Photos",
+			2 or 3 => "Capture",
+			4 or 6 => "Display",
+			_ => "System"
+		};
+		if (FindName("Nav" + key + "Children") is StackPanel children
+			&& FindName("Nav" + key + "Arrow") is Controls.LineIcon arrow
+			&& (string?)children.Tag != "open")
+		{
+			if (AnimationsEnabled)
+			{
+				AnimateNavGroup(children, arrow, true);
+			}
+			else
+			{
+				SetNavGroupState(children, arrow, true);
+			}
+		}
+	}
+
+	private void SyncNavSelection(int selectedIndex)
+	{
+		if (_navChildButtons.Length == 0)
+		{
+			return;
+		}
+		for (int i = 0; i < _navChildButtons.Length; i++)
+		{
+			Button button = _navChildButtons[i];
+			bool selected = i == selectedIndex;
+			if (selected)
+			{
+				button.SetResourceReference(Button.BackgroundProperty, "SelectionBackground");
+			}
+			else
+			{
+				button.ClearValue(Button.BackgroundProperty);
+			}
+			button.SetResourceReference(Button.ForegroundProperty, selected ? "AccentVioletText" : "TextPrimary");
+			button.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+		}
+		if (selectedIndex >= 0)
+		{
+			EnsureNavGroupVisible(selectedIndex);
+		}
 	}
 
 	private void ShowWelcome()
@@ -445,6 +702,10 @@ public partial class SettingsWindow : Window, IComponentConnector
 		((UIElement)HelperSection).Visibility = Visibility.Collapsed;
 		((UIElement)AnnotationSection).Visibility = Visibility.Collapsed;
 		((UIElement)AboutSection).Visibility = Visibility.Collapsed;
+		((UIElement)DiagnosticsSection).Visibility = Visibility.Collapsed;
+		((UIElement)PerformanceSection).Visibility = Visibility.Collapsed;
+		SyncNavSelection(-1);
+		CollapseAllNavGroups();
 		RefreshWelcomeStates();
 	}
 
@@ -722,6 +983,33 @@ public partial class SettingsWindow : Window, IComponentConnector
 		}
 	}
 
+	private void SpeedEraserChanged(object sender, RoutedEventArgs e)
+	{
+		if (!IsLoaded || _restoringSpeedEraser || SpeedEraserToggle == null)
+		{
+			return;
+		}
+		bool enabled = SpeedEraserToggle.IsChecked == true;
+		try
+		{
+			SpeedEraserSettings.Save(new SpeedEraserPreference(enabled));
+			AppLog.Info("settings", "speed-eraser=" + enabled);
+		}
+		catch (Exception ex) when ((ex is IOException || ex is UnauthorizedAccessException) ? true : false)
+		{
+			_restoringSpeedEraser = true;
+			try
+			{
+				SpeedEraserToggle.IsChecked = SpeedEraserSettings.Current.Enabled;
+			}
+			finally
+			{
+				_restoringSpeedEraser = false;
+			}
+			MessageBox.Show((Window)(object)this, "速度橡皮设置未保存：" + ex.Message);
+		}
+	}
+
 	private void StartPalmCalibration(object sender, RoutedEventArgs e)
 	{
 		PalmCalibrationWindow palmCalibrationWindow = new PalmCalibrationWindow();
@@ -793,6 +1081,123 @@ public partial class SettingsWindow : Window, IComponentConnector
 				_restoringSharpAlbum = false;
 			}
 			MessageBox.Show((Window)(object)this, "高清缩略图设置未保存：" + ex.Message);
+		}
+	}
+
+	private void LogLevelChanged(object sender, SelectionChangedEventArgs e)
+	{
+		if (!IsLoaded || _restoringLogLevel || LogLevelBox == null)
+		{
+			return;
+		}
+		if (LogLevelBox.SelectedItem is ComboBoxItem { Tag: string tag } && Enum.TryParse<AppLogLevel>(tag, ignoreCase: true, out AppLogLevel level))
+		{
+			AppLog.Level = level;
+		}
+	}
+
+	private void CreateDiagnostics(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			DiagnosticsStatus.Text = "正在生成诊断包…";
+			string path = DiagnosticBundle.Create();
+			AppLog.Info("diagnostics", "bundle created: " + path);
+			DiagnosticsStatus.Text = "已生成：" + path;
+			try
+			{
+				Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"")
+				{
+					UseShellExecute = true
+				});
+			}
+			catch (Exception)
+			{
+			}
+		}
+		catch (Exception ex)
+		{
+			DiagnosticsStatus.Text = "生成失败：" + ex.Message;
+			AppLog.Error("diagnostics", "bundle failed: " + ex.Message);
+		}
+	}
+
+	private async void MeasurePerformance(object sender, RoutedEventArgs e)
+	{
+		if (_perfBusy)
+		{
+			return;
+		}
+		_perfBusy = true;
+		CancellationTokenSource cts = new CancellationTokenSource();
+		_perfCts = cts;
+		PerformanceMeasureButton.IsEnabled = false;
+		PerformanceBusy.Visibility = Visibility.Visible;
+		PerformanceStatus.Text = "正在实测约 2 秒，请保持此窗口可见…";
+		PerformancePercent.Text = "—%";
+		PerformanceGrade.Text = "检测中";
+		try
+		{
+			MainWindow? main = Application.Current.MainWindow as MainWindow;
+			PerformanceReport report = await DevicePerformance.MeasureAsync(() =>
+			{
+				if (main != null)
+				{
+					return main.GetPerformanceCounters();
+				}
+				return new PerformanceCounters(0L, 0L, 0L, 0.0, false, false, null, WsDrawCanvasHost.IsHardwareAvailable);
+			});
+			if (cts.IsCancellationRequested)
+			{
+				return;
+			}
+			PerformancePercent.Text = report.Percent + "%";
+			PerformanceGrade.Text = report.Grade;
+			PerformanceStatus.Text = "已完成本设备实测。可重新检测以反映当前负载。";
+			PerformanceUiText.Text = "界面：" + report.UiText;
+			PerformanceDxText.Text = "绘制：" + report.DxText;
+			PerformanceStreamText.Text = "实况：" + report.StreamText;
+			AppLog.Info("performance", $"score={report.Percent}% grade={report.Grade} uiP95={report.UiP95Ms:F1}ms dxFps={report.DxFps:F1} delivery={report.DeliveryPercent:F0}%");
+		}
+		catch (Exception ex)
+		{
+			if (!cts.IsCancellationRequested)
+			{
+				PerformanceStatus.Text = "检测失败：" + ex.Message;
+				PerformanceGrade.Text = "待测";
+				AppLog.Error("performance", "measure failed: " + ex.Message);
+			}
+		}
+		finally
+		{
+			if (ReferenceEquals(_perfCts, cts))
+			{
+				_perfCts = null;
+			}
+			cts.Dispose();
+			_perfBusy = false;
+			if (!_updateClosing)
+			{
+				PerformanceMeasureButton.IsEnabled = true;
+				PerformanceBusy.Visibility = Visibility.Collapsed;
+			}
+		}
+	}
+
+	private void OpenLogFolder(object sender, RoutedEventArgs e)
+	{
+		try
+		{
+			string text = AppLog.Directory;
+			Directory.CreateDirectory(text);
+			Process.Start(new ProcessStartInfo(text)
+			{
+				UseShellExecute = true
+			});
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show((Window)(object)this, "无法打开日志目录：" + ex.Message);
 		}
 	}
 

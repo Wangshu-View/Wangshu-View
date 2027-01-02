@@ -15,6 +15,7 @@ internal static class CrashJournal
 
 	public static void Initialize()
 	{
+		AppLog.Initialize();
 		AppDomain.CurrentDomain.UnhandledException += (object _, UnhandledExceptionEventArgs e) =>
 		{
 			Write("unhandled", e.ExceptionObject as Exception);
@@ -28,6 +29,7 @@ internal static class CrashJournal
 
 	public static void Write(string kind, Exception? error)
 	{
+		if (error != null) { AppLog.Error("crash", kind + ": " + error.Message); }
 		try
 		{
 			lock (Gate)

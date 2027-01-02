@@ -94,14 +94,17 @@ static void ApplyPaneGesture(WsdPane& p, float c0x, float c0y, float k, float pa
 }
 
 static void PushLiveInstance(WsdCanvas* c, float ax, float ay, float bx, float by, const float* col, float rad) {
+	int oldCount = (int)(c->live.size() / 10);
 	c->live.push_back(ax); c->live.push_back(ay);
 	c->live.push_back(bx); c->live.push_back(by);
 	c->live.push_back(rad); c->live.push_back(rad);
 	c->live.push_back(col[0]); c->live.push_back(col[1]); c->live.push_back(col[2]); c->live.push_back(col[3]);
+	WsdLiveMark(c, oldCount, oldCount, c->live.data(), oldCount + 1, c->live.data(), true);
 	c->liveVersion++;
 }
 
 static void LogLiveInput(WsdCanvas* c, int type, int kind, unsigned pid) {
+	if (!c->traceEnabled.load(std::memory_order_relaxed)) return;
 	std::lock_guard<std::mutex> lk(c->liveMtx);
 	if (c->trIn.size() < 8000) {
 		c->trIn.push_back((float)type);
@@ -164,6 +167,8 @@ static void LiveInputInner(WsdCanvas* c, int type, int kind, unsigned pid, int f
 		c->liveKind = kind;
 		c->liveLastPageX = px; c->liveLastPageY = py;
 		std::lock_guard<std::mutex> lk(c->liveMtx);
+		int oldCount = (int)(c->live.size() / 10);
+		WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 		c->live.clear();
 		PushLiveInstance(c, px, py, px, py, col, rad); // 单点圆点
 		if (c->livePendingArrMs == 0) { c->livePendingArrMs = arrival; c->livePendingSampleMs = eventMs; }
@@ -194,6 +199,7 @@ static void LiveInputInner(WsdCanvas* c, int type, int kind, unsigned pid, int f
 static void LiveInput(WsdCanvas* c, int type, int kind, unsigned pid, int flags, float x, float y, double eventMs) {
 	LiveInputInner(c, type, kind, pid, flags, x, y, eventMs);
 	LogLiveInput(c, type, kind, pid);
+	WsdWake(c);
 }
 
 // ---- 两指手势：平移 / 缩放（直接改原生 view，托管侧通过 wsd_get_view / wsd_view_version 同步）----
@@ -219,6 +225,8 @@ static void CancelLiveForGesture(WsdCanvas* c) {
 	{
 		std::lock_guard<std::mutex> lk(c->liveMtx);
 		if (!c->live.empty()) {
+			int oldCount = (int)(c->live.size() / 10);
+			WsdLiveMark(c, 0, oldCount, c->live.data(), 0, nullptr, false);
 			c->live.clear();
 			c->liveVersion++;
 			c->livePendingArrMs = 0;
@@ -228,6 +236,7 @@ static void CancelLiveForGesture(WsdCanvas* c) {
 	}
 	c->liveActive = false;
 	c->liveFinished = false;
+	WsdWake(c);
 }
 
 // 以客户区中心 c0 缩放 k 倍并平移 (panX, panY)：p' = k*(p - c0) + c0 + pan
@@ -246,6 +255,7 @@ static void ApplyViewGesture(WsdCanvas* c, float c0x, float c0y, float k, float 
 	c->view[3] = k * o[3];
 	c->view[4] = k * (o[4] - c0x) + c0x + panX;
 	c->view[5] = k * (o[5] - c0y) + c0y + panY;
+	WsdWake(c);
 }
 
 static void GestureInputPane(WsdCanvas* c, int type, int kind, unsigned pid, float x, float y);
@@ -452,6 +462,9 @@ static void HandlePointerMessage(WsdCanvas* c, UINT msg, WPARAM w) {
 
 	WsdPtrState* st = FindPtr(c, pid);
 	unsigned lastFrame = st ? st->lastFrame : 0;
+	float navLastX = st ? st->lastX : 0.0f;
+	float navLastY = st ? st->lastY : 0.0f;
+	bool navActive = st && st->active;
 	bool firstEmitted = false;
 	// 注意：系统返回的历史帧数组是“最新在前”（下标 0 = 当前帧，末尾 = 最旧帧），必须倒序遍历还原时间顺序
 	for (int ii = (int)hc - 1; ii >= 0; ii--) {
@@ -497,6 +510,15 @@ static void HandlePointerMessage(WsdCanvas* c, UINT msg, WPARAM w) {
 		double t = pi->PerformanceCount ? (QpcToMs((long long)pi->PerformanceCount) - c->inT0) : (NowMs() - c->inT0);
 		bool palm = kind == 1 && c->palmThresholdPx > 0 && (cw >= c->palmThresholdPx || ch >= c->palmThresholdPx);
 		if (palm) flags |= 8;
+		if (c->navigationMode && type == 1 && navActive && CountActivePointers(c) <= 1) {
+			// 历史帧可能一次返回多个点：逐点推进上一坐标，不能每点都从同一旧位置计算位移。
+			ApplyViewGesture(c, 0.0f, 0.0f, 1.0f, (float)pt.x - navLastX, (float)pt.y - navLastY);
+			c->viewVersion++;
+		}
+		navLastX = (float)pt.x;
+		navLastY = (float)pt.y;
+		if (type == 0) navActive = true;
+		if (type == 2 || type == 3) navActive = false;
 		PushInput(c, type, kind, (unsigned)pid, flags, (float)pt.x, (float)pt.y, pressure, t, isNewest ? 0 : 1, (unsigned)pi->frameId, cw, ch);
 		if (!palm) {
 			LiveInput(c, type, kind, (unsigned)pid, flags, (float)pt.x, (float)pt.y, t);
@@ -534,7 +556,7 @@ static void PushMouse(WsdCanvas* c, int type, float x, float y) {
 	LiveInput(c, type, 0, 0, (type == 3) ? 2 : 4, x, y, t);
 }
 
-static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+static LRESULT CALLBACK WsdChildProcInner(HWND h, UINT m, WPARAM w, LPARAM l) {
 	WsdCanvas* cv = (WsdCanvas*)GetWindowLongPtrW(h, GWLP_USERDATA);
 	if (m == WM_SIZE) {
 		if (cv) {
@@ -545,9 +567,15 @@ static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 	}
 	if (m == WM_ERASEBKGND) return 1;
 	if (m == WM_SETCURSOR) {
-		if (cv && cv->crosshair && LOWORD(l) == HTCLIENT) {
-			SetCursor(LoadCursorA(nullptr, IDC_CROSS));
-			return TRUE;
+		if (cv && LOWORD(l) == HTCLIENT) {
+			if (cv->navigationMode) {
+				SetCursor(LoadCursorA(nullptr, IDC_HAND));
+				return TRUE;
+			}
+			if (cv->crosshair) {
+				SetCursor(LoadCursorA(nullptr, IDC_CROSS));
+				return TRUE;
+			}
 		}
 	}
 	if (cv) {
@@ -588,6 +616,10 @@ static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 			return 0;
 		case WM_MOUSEMOVE: {
 			float mx = (float)GET_X_LPARAM(l), my = (float)GET_Y_LPARAM(l);
+			if (cv->navigationMode && cv->mouseDown) {
+				ApplyViewGesture(cv, 0.0f, 0.0f, 1.0f, mx - cv->mouseLastX, my - cv->mouseLastY);
+				cv->viewVersion++;
+			}
 			if (cv->hoverRadius > 0) {
 				int hp = -1;
 				{
@@ -628,3 +660,18 @@ static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 	return DefWindowProcW(h, m, w, l);
 }
 
+// 窗口过程包装：任何原生输入/滚轮/悬停消息处理完都唤醒一次，让悬停环、原生手势视图等改动立即出帧。
+static LRESULT CALLBACK WsdChildProc(HWND h, UINT m, WPARAM w, LPARAM l) {
+	LRESULT r = WsdChildProcInner(h, m, w, l);
+	WsdCanvas* c = FromHandle((void*)h);
+	if (c) {
+		WsdWake(c);
+		// 输入消息处理完立刻让托管层排空队列（仍在本机 UI 线程），不必等到下一帧 CompositionTarget。
+		if (c->inputCallback && (m == WM_POINTERDOWN || m == WM_POINTERUPDATE || m == WM_POINTERUP
+			|| m == WM_POINTERCAPTURECHANGED || m == WM_LBUTTONDOWN || m == WM_MOUSEMOVE
+			|| m == WM_LBUTTONUP || m == WM_CAPTURECHANGED)) {
+			c->inputCallback(c->inputUser);
+		}
+	}
+	return r;
+}
